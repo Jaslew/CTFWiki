@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · 命令速查与漏洞手册</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="container index-page">
+  <h1>🛡️ CTF Wiki <small>命令速查 · 漏洞手册 · 场景化用例</small></h1>
+
+  <div class="toc">
+    <div class="toc-title">命令导航</div>
+
+    <div class="toc-group" data-module="linux">Linux 基本命令</div>
+    <div class="toc-items">
+      <a href="#awk">awk</a>
+      <a href="#base64">base64</a>
+      <a href="#chattr">chattr / lsattr</a>
+      <a href="#crontab">crontab</a>
+      <a href="#curl">curl / wget</a>
+      <a href="#cut">cut</a>
+      <a href="#file">file</a>
+      <a href="#find">find</a>
+      <a href="#grep">grep</a>
+      <a href="#head-tail">head &amp; tail</a>
+      <a href="#history">history</a>
+      <a href="#journalctl">journalctl</a>
+      <a href="#lsof">lsof</a>
+      <a href="#hash">md5sum / sha*</a>
+      <a href="#netstat">netstat / ss</a>
+      <a href="#openssl">openssl</a>
+      <a href="#ps">ps</a>
+      <a href="#sed">sed</a>
+      <a href="#sort-uniq">sort &amp; uniq</a>
+      <a href="#stat">stat</a>
+      <a href="#strings">strings</a>
+      <a href="#tar">tar / zip</a>
+      <a href="#wc">wc</a>
+      <a href="#xxd">xxd</a>
+    </div>
+
+    <div class="toc-group" data-module="shell">SHELL 注入</div>
+    <div class="toc-items">
+      <a href="#shell-inject">命令注入概述</a>
+      <a href="#shell-bypass">关键字绕过技巧</a>
+    </div>
+
+    <div class="toc-group" data-module="sql">SQL 注入</div>
+    <div class="toc-items">
+      <a href="#sql-base">基本知识点</a>
+      <a href="#sql-type">注入类型</a>
+      <a href="#sql-bypass">绕过技巧</a>
+    </div>
+
+    <div class="toc-group" data-module="php">PHP 代码审计</div>
+    <div class="toc-items">
+      <a href="#php-base">基础函数</a>
+      <a href="#php-unserialize">序列化与反序列化</a>
+      <a href="#php-hash">哈希比较绕过</a>
+      <a href="#php-compare">数值比较绕过</a>
+      <a href="#php-include">文件包含</a>
+      <a href="#php-curl">curl_exec 漏洞</a>
+      <a href="#php-upload">文件上传</a>
+      <a href="#php-preg">preg_replace 漏洞</a>
+    </div>
+
+    <div class="toc-group" data-module="misc">Misc 杂项</div>
+    <div class="toc-items">
+      <a href="#misc-zip">压缩包与文件头</a>
+      <a href="#misc-encode">编码基础</a>
+      <a href="#misc-pcap">流量包分析</a>
+      <a href="#misc-stego">隐写与取证工具</a>
+    </div>
+
+    <div class="toc-group" data-module="pwn">PWN</div>
+    <div class="toc-items">
+      <a href="#pwn-base">栈基础与保护</a>
+      <a href="#pwn-func">常用危险函数</a>
+      <a href="#pwn-call32">32位调用链</a>
+      <a href="#pwn-call64">64位调用链</a>
+      <a href="#pwn-gadget">Gadget 构造</a>
+      <a href="#pwn-printf">格式化字符串漏洞</a>
+      <a href="#pwn-pwntools">pwntools 模板</a>
+    </div>
+
+    <div class="toc-group" data-module="reverse">Reverse</div>
+    <div class="toc-items">
+      <a href="#rev-base">小端序基础</a>
+      <a href="#rev-tools">常用逆向工具</a>
+      <a href="#rev-algo">算法特征速查</a>
+      <a href="#rev-angr">符号执行 angr/unicorn</a>
+      <a href="#rev-antidbg">反调试与 Frida Hook</a>
+    </div>
+
+    <div class="toc-group" data-module="rsa">RSA 密码学</div>
+    <div class="toc-items">
+      <a href="#rsa-base">基础与公式</a>
+      <a href="#rsa-decompose">模数分解</a>
+      <a href="#rsa-common">共模攻击</a>
+      <a href="#rsa-lowexp">小指数 / 广义</a>
+      <a href="#rsa-wiener">Wiener / Boneh-Durfee</a>
+      <a href="#rsa-dp">dp / dq 泄露</a>
+      <a href="#rsa-share">共享因子</a>
+      <a href="#rsa-partial">部分泄露</a>
+      <a href="#rsa-crt">CRT 与多组数据</a>
+      <a href="#rsa-misc">其它场景</a>
+    </div>
+
+    <div class="toc-group" data-module="pcap">抓包分析</div>
+    <div class="toc-items">
+      <a href="#tcpdump">tshark / tcpdump</a>
+    </div>
+
+    <div class="toc-group" data-module="apache-log">Apache 日志分析</div>
+    <div class="toc-items">
+      <a href="#apache-pvuv">PV / UV 统计</a>
+      <a href="#apache-topip">Top IP / URL</a>
+      <a href="#apache-status">状态码分析</a>
+      <a href="#apache-traffic">流量统计</a>
+      <a href="#apache-attack">攻击痕迹排查</a>
+      <a href="#apache-crawler">爬虫识别</a>
+    </div>
+
+    <div class="toc-group" data-module="linux-log">Linux 系统日志分析</div>
+    <div class="toc-items">
+      <a href="#linuxlog-paths">日志位置速查</a>
+      <a href="#linuxlog-ssh">SSH 攻击排查</a>
+      <a href="#linuxlog-sudo">sudo / 提权排查</a>
+      <a href="#linuxlog-user">用户登录历史</a>
+      <a href="#linuxlog-cron">定时任务排查</a>
+      <a href="#linuxlog-history">命令历史排查</a>
+      <a href="#linuxlog-network">网络连接排查</a>
+      <a href="#linuxlog-file">文件篡改排查</a>
+      <a href="#linuxlog-persistence">后门与持久化</a>
+    </div>
+
+    <div class="toc-group" data-module="winlog">Windows 日志分析 (LogParser)</div>
+    <div class="toc-items">
+      <a href="#winlp-base">LogParser 基础</a>
+      <a href="#winlp-eventid">事件 ID 速查表</a>
+      <a href="#winlp-logon">登录认证审计</a>
+      <a href="#winlp-process">进程与权限</a>
+      <a href="#winlp-account">账户与策略</a>
+      <a href="#winlp-iis">IIS 日志分析</a>
+      <a href="#winlp-ps">PowerShell Get-WinEvent</a>
+    </div>
+
+    <div class="toc-group" data-module="volatility">Volatility 内存取证</div>
+    <div class="toc-items">
+      <a href="#vol-base">Volatility 2.6 基础</a>
+      <a href="#vol-process">进程与线程</a>
+      <a href="#vol-network">网络连接</a>
+      <a href="#vol-credential">凭证提取</a>
+      <a href="#vol-registry">注册表</a>
+      <a href="#vol-file">文件与磁盘</a>
+      <a href="#vol-malware">恶意代码排查</a>
+      <a href="#vol-user">用户活动痕迹</a>
+      <a href="#vol-browser">浏览器历史</a>
+      <a href="#vol-timeline">时间线分析</a>
+    </div>
+  </div>
+
+  <!-- iframe 容器：13 个模块的 iframe，默认显示第一个 -->
+  <div class="iframe-container" id="iframe-container">
+    <iframe data-module="linux"       src="htmls/linux.html"       loading="eager"></iframe>
+    <iframe data-module="shell"        src="htmls/shell.html"        loading="lazy"></iframe>
+    <iframe data-module="sql"          src="htmls/sql.html"          loading="lazy"></iframe>
+    <iframe data-module="php"          src="htmls/php.html"          loading="lazy"></iframe>
+    <iframe data-module="misc"         src="htmls/misc.html"         loading="lazy"></iframe>
+    <iframe data-module="pwn"          src="htmls/pwn.html"          loading="lazy"></iframe>
+    <iframe data-module="reverse"      src="htmls/reverse.html"      loading="lazy"></iframe>
+    <iframe data-module="rsa"          src="htmls/rsa.html"          loading="lazy"></iframe>
+    <iframe data-module="pcap"         src="htmls/pcap.html"         loading="lazy"></iframe>
+    <iframe data-module="apache-log"   src="htmls/apache-log.html"   loading="lazy"></iframe>
+    <iframe data-module="linux-log"    src="htmls/linux-log.html"     loading="lazy"></iframe>
+    <iframe data-module="winlog"       src="htmls/winlog.html"       loading="lazy"></iframe>
+    <iframe data-module="volatility"   src="htmls/volatility.html"   loading="lazy"></iframe>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // === 配置 ===
+  var DEFAULT_MODULE = 'linux';
+  var SCROLL_DURATION = 300;
+  var SCROLL_MARGIN_TOP = 16;
+
+  // === 外页平滑滚动（与模块内 main.js 同样的 easeInOutQuad）===
+  function easeInOutQuad(t) {
+    return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+  }
+  function outerSmoothScrollTo(targetY) {
+    var startY = window.pageYOffset;
+    var distance = targetY - startY;
+    if (distance === 0) return;
+    var startTime = null;
+    function step(now) {
+      if (startTime === null) startTime = now;
+      var progress = Math.min((now - startTime) / SCROLL_DURATION, 1);
+      window.scrollTo(0, startY + distance * easeInOutQuad(progress));
+      if (progress < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  // === DOM 引用 ===
+  var iframes = document.querySelectorAll('.iframe-container iframe');
+  var tocLinks = document.querySelectorAll('.toc a[href^="#"]');
+  var tocGroups = document.querySelectorAll('.toc .toc-group');
+
+  // === 状态 ===
+  var currentModule = null;
+  var moduleReady = {};          // module -> boolean（首次 load 完成）
+  var pendingScrollAnchor = null; // 待 iframe 加载完成后要滚动的 anchor
+
+  // === 工具：根据 anchor id 找到所属模块 ===
+  // 通过遍历 toc 的结构反查
+  var anchorToModule = (function buildMap() {
+    var map = {};
+    var groups = document.querySelectorAll('.toc .toc-group');
+    groups.forEach(function (g) {
+      var mod = g.getAttribute('data-module');
+      if (!mod) return;
+      var items = g.nextElementSibling;
+      if (!items) return;
+      items.querySelectorAll('a[href^="#"]').forEach(function (a) {
+        var id = a.getAttribute('href').slice(1);
+        if (id) map[id] = mod;
+      });
+    });
+    return map;
+  })();
+
+  // === 切换激活的 iframe ===
+  function switchModule(mod) {
+    if (mod === currentModule) return false;
+    iframes.forEach(function (f) {
+      var m = f.getAttribute('data-module');
+      if (m === mod) {
+        f.classList.add('active');
+        f.classList.remove('hidden');
+        // 切换后重新请求高度（防止首次 lazy load 时未报告）
+        try {
+          f.contentWindow.postMessage({ type: 'ctfwiki:reportHeight' }, '*');
+        } catch (e) {}
+      } else {
+        f.classList.remove('active');
+        f.classList.add('hidden');
+      }
+    });
+    // 高亮当前模块的 toc-group
+    tocGroups.forEach(function (g) {
+      g.classList.toggle('active', g.getAttribute('data-module') === mod);
+    });
+    currentModule = mod;
+    return true;
+  }
+
+  // === 切换模块并滚动到 anchor ===
+  function navigateTo(anchor) {
+    var mod = anchorToModule[anchor] || DEFAULT_MODULE;
+    var switched = switchModule(mod);
+    var iframe = Array.prototype.find.call(iframes, function (f) {
+      return f.getAttribute('data-module') === mod;
+    });
+    if (!iframe) return;
+
+    if (moduleReady[mod]) {
+      // 已加载，直接发滚动指令
+      try {
+        iframe.contentWindow.postMessage({ type: 'ctfwiki:scrollTo', anchor: anchor }, '*');
+      } catch (e) {}
+    } else {
+      // 等加载完成后再发
+      pendingScrollAnchor = anchor;
+    }
+    // 同步地址栏
+    history.pushState(null, '', '#' + anchor);
+  }
+
+  // === 目录点击事件 ===
+  tocLinks.forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      var id = this.getAttribute('href').slice(1);
+      if (!id) return;
+      e.preventDefault();
+      navigateTo(id);
+    });
+  });
+
+  // === 目录分组展开/折叠 ===
+  tocGroups.forEach(function (group) {
+    group.addEventListener('click', function () {
+      var items = group.nextElementSibling;
+      if (items && items.classList.contains('toc-items')) {
+        var expanded = items.classList.toggle('show');
+        group.classList.toggle('expanded', expanded);
+      }
+    });
+  });
+
+  // === iframe load 监听：标记 ready 并处理 pending 滚动 ===
+  iframes.forEach(function (f) {
+    f.addEventListener('load', function () {
+      var mod = f.getAttribute('data-module');
+      moduleReady[mod] = true;
+      // 主动请求一次高度
+      try {
+        f.contentWindow.postMessage({ type: 'ctfwiki:reportHeight' }, '*');
+      } catch (e) {}
+      // 处理 pending 滚动
+      if (pendingScrollAnchor && anchorToModule[pendingScrollAnchor] === mod) {
+        var anchor = pendingScrollAnchor;
+        pendingScrollAnchor = null;
+        setTimeout(function () {
+          try {
+            f.contentWindow.postMessage({ type: 'ctfwiki:scrollTo', anchor: anchor }, '*');
+          } catch (e) {}
+        }, 100);
+      }
+    });
+  });
+
+  // === 接收 iframe 消息：高度报告 + 外页滚动请求 ===
+  window.addEventListener('message', function (e) {
+    var data = e.data || {};
+
+    if (data.type === 'ctfwiki:height') {
+      if (!data.src) return;
+      // 通过 src 文件名匹配 iframe（data.src 只含文件名，src 含 htmls/ 前缀，取末段比较）
+      var mod = null;
+      iframes.forEach(function (f) {
+        var srcFile = (f.getAttribute('src') || '').split('/').pop();
+        if (srcFile === data.src) {
+          mod = f.getAttribute('data-module');
+        }
+      });
+      if (!mod) return;
+      var target = Array.prototype.find.call(iframes, function (f) {
+        return f.getAttribute('data-module') === mod;
+      });
+      if (target && typeof data.height === 'number' && data.height > 0) {
+        target.style.height = data.height + 'px';
+      }
+      return;
+    }
+
+    if (data.type === 'ctfwiki:scrollToOuter') {
+      // iframe 内 anchor 想滚动到可见区域，由外页统一滚动
+      // 计算公式：外页目标 y = iframe 在外页中的 top + iframe 内 anchor 相对 iframe 视口的 y
+      var activeIframe = document.querySelector('.iframe-container iframe.active');
+      if (!activeIframe) activeIframe = document.querySelector('.iframe-container iframe:not(.hidden)');
+      if (!activeIframe) return;
+      var iframeRect = activeIframe.getBoundingClientRect();
+      // iframeRect.top 已是相对外页视口的位置，加上外页已滚动距离得到文档绝对位置
+      var y = (typeof data.y === 'number') ? data.y : 0;
+      var targetY = iframeRect.top + window.pageYOffset + y;
+      if (targetY < 0) targetY = 0;
+      outerSmoothScrollTo(targetY);
+      return;
+    }
+  });
+
+  // === 初始化：默认显示第一个模块 ===
+  function init() {
+    // 默认全部隐藏，第一个显示
+    iframes.forEach(function (f, i) {
+      if (i === 0) {
+        f.classList.add('active');
+        currentModule = f.getAttribute('data-module');
+      } else {
+        f.classList.add('hidden');
+      }
+    });
+    // 默认展开第一个 toc-group
+    var firstGroup = document.querySelector('.toc .toc-group');
+    if (firstGroup) {
+      firstGroup.classList.add('expanded');
+      var firstItems = firstGroup.nextElementSibling;
+      if (firstItems) firstItems.classList.add('show');
+    }
+    // 处理 URL hash（深链接）
+    if (location.hash) {
+      var id = location.hash.slice(1);
+      if (anchorToModule[id]) {
+        navigateTo(id);
+      }
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

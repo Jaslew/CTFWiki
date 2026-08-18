@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · PHP 代码审计</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>反序列化 · 哈希绕过 · 文件包含</small></h1>
+
+  <!-- ============ 模块九：PHP 代码审计 ============ -->
+  <div class="category" id="cat-php">
+    <div class="category-title">🐘 PHP 代码审计 <span class="cat-sub">反序列化 · 哈希绕过 · 文件包含</span></div>
+
+  <!-- ==================== PHP 基础函数 ==================== -->
+  <div class="section" id="php-base">
+    <h2>🔧 基础函数 <span class="cmd">PHP Functions</span></h2>
+    <div class="desc">代码审计中常见的 PHP 危险函数与字符串处理函数。</div>
+
+    <table class="doc-table">
+      <thead><tr><th>函数</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>scandir()</code></td><td>列出指定目录下的所有文件，常搭配 <code>var_dump()</code> 使用，如 <code>var_dump(scandir("/"))</code></td></tr>
+        <tr><td><code>file_get_contents()</code></td><td>读取指定文件内容</td></tr>
+        <tr><td><code>strstr()</code></td><td>搜索字符串在另一个字符串中的首次出现，返回匹配点到末尾；未找到返回 FALSE。<code>stristr()</code> 不区分大小写</td></tr>
+        <tr><td><code>str_ireplace()</code></td><td>不区分大小写替换字符串，如 <code>str_ireplace("WORLD","Shanghai","Hello world!")</code></td></tr>
+        <tr><td><code>addslashes()</code></td><td>转义 SQL 语句中字符串的特殊字符（加固用）</td></tr>
+      </tbody>
+    </table>
+    <div class="warn">⚠️ 前端传的参数名称前面如有空格，PHP 会自动修正去除空格。<span class="tag-chip">[RoarCTF 2019]Easy Calc</span></div>
+  </div>
+
+  <!-- ==================== 序列化与反序列化 ==================== -->
+  <div class="section" id="php-unserialize">
+    <h2>🔄 序列化与反序列化 <span class="cmd">Serialize / Unserialize</span></h2>
+    <div class="desc">一看到代码中有类存在，或者有魔法函数存在，就要留意反序列化的漏洞。</div>
+
+    <div class="sub-h3">📦 序列化函数</div>
+    <ul>
+      <li><code>serialize()</code>：序列化将对象存储成字符串</li>
+      <li><code>unserialize()</code>：反序列化将字符串还原为对象</li>
+    </ul>
+
+    <div class="sub-h3">✨ 对象中的魔法函数</div>
+    <table class="doc-table">
+      <thead><tr><th>魔法函数</th><th>触发时机</th></tr></thead>
+      <tbody>
+        <tr><td><code>__sleep()</code></td><td>序列化时最先触发，返回需要被序列化的属性名数组</td></tr>
+        <tr><td><code>__wakeup()</code></td><td>反序列化时最先触发。当字符串中表示属性个数的值大于实际个数值时会绕过该方法</td></tr>
+        <tr><td><code>__construct()</code></td><td>创建对象时触发</td></tr>
+        <tr><td><code>__destruct()</code></td><td>销毁对象时触发</td></tr>
+        <tr><td><code>__call()</code></td><td>调用对象中不存在的方法时触发</td></tr>
+        <tr><td><code>__invoke()</code></td><td>将对象当作函数调用时触发</td></tr>
+        <tr><td><code>__toString()</code></td><td>类被当作字符串打印时触发</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🔓 public / private / protected 不同属性序列化</div>
+
+    <div class="sub-h4">① public</div>
+    <img class="doc-img" src="../images/image2.png" alt="public 序列化">
+    <div class="img-caption">▲ public 属性序列化结果</div>
+    <p>解释如下：O 代表对象；4 代表长度；"Name" 代表类名；2 代表类中含有 2 个属性；s 表示类型为字符串；8 为字符串长度；"username" 为属性名；"admin" 为属性值。</p>
+
+    <div class="sub-h4">② private</div>
+    <img class="doc-img" src="../images/image3.png" alt="private 序列化">
+    <div class="img-caption">▲ private 属性序列化结果</div>
+    <p>变量名前后有 NUL，反序列化时要将 NUL 替换为 <code>%00</code>。</p>
+
+    <div class="sub-h4">③ protected</div>
+    <img class="doc-img" src="../images/image4.png" alt="protected 序列化">
+    <div class="img-caption">▲ protected 属性序列化结果</div>
+    <p>变量名前有 <code>NUL*NUL</code>，反序列化时要将 NUL 替换为 <code>%00</code>。</p>
+    <div class="warn">⚠️ 绕过 <code>__wakeup()</code>：使序列化字符串中表示属性个数的值大于实际个数即可。</div>
+  </div>
+
+  <!-- ==================== 哈希比较绕过 ==================== -->
+  <div class="section" id="php-hash">
+    <h2>#️⃣ 哈希比较绕过 <span class="cmd">md5 / sha1 Bypass</span></h2>
+    <div class="desc">利用 PHP 哈希比较的弱类型特性绕过。</div>
+
+    <div class="sub-h3">1. 哈希弱比较绕过</div>
+    <p>形式：<code>$_GET['a'] != $_GET['b'] &amp;&amp; md5($_GET['a']) == md5($_GET['b'])</code></p>
+    <p>绕过方式：</p>
+    <ul>
+      <li>常规的 0e 绕过，以下字符串哈希后皆为 0e 开头（0e 后全为数字），弱比较时会被解释为 0 为底数的科学计数法，故而相等：</li>
+    </ul>
+    <pre>QNKCDZO
+240610708
+s878926199a
+s155964671a
+s214587387a
+s1091221200a</pre>
+    <img class="doc-img" src="../images/image5.png" alt="0e 绕过示例">
+    <div class="img-caption">▲ 0e 开头的哈希弱比较示例</div>
+    <ul>
+      <li>null 绕过：数组在计算哈希时为 null，如 <code>param1[]=123&amp;param2[]=456</code></li>
+    </ul>
+    <img class="doc-img" src="../images/image6.png" alt="数组 null 绕过">
+    <div class="img-caption">▲ 数组传参使 md5 返回 null</div>
+
+    <div class="sub-h3">2. 哈希强比较绕过</div>
+    <p>形式：<code>$_GET['a'] !== $_GET['b'] &amp;&amp; md5($_GET['a']) === md5($_GET['b'])</code></p>
+    <p>绕过方式：利用 url 解码（网站后台一般会自动解码）后哈希相等。</p>
+    <pre>a=%4d%c9%68%ff%0e%e3%5c%20%95%72%d4%77%7b%72%15%87%d3%6f%a7%b2%1b%dc%56%b7%4a%3d%c0%78%3e%7b%95%18%af%bf%a2%00%a8%28%4b%f3%6e%8e%4b%55%b3%5f%42%75%93%d8%49%67%6d%a0%d1%55%5d%83%60%fb%5f%07%fe%a2
+b=%4d%c9%68%ff%0e%e3%5c%20%95%72%d4%77%7b%72%15%87%d3%6f%a7%b2%1b%dc%56%b7%4a%3d%c0%78%3e%7b%95%18%af%bf%a2%02%a8%28%4b%f3%6e%8e%4b%55%b3%5f%42%75%93%d8%49%67%6d%a0%d1%d5%5d%83%60%fb%5f%07%fe%a2</pre>
+    <img class="doc-img" src="../images/image7.png" alt="哈希强比较绕过">
+    <div class="img-caption">▲ md5 强碰撞 payload</div>
+
+    <div class="sub-h3">3. 原值等于哈希值绕过</div>
+    <p>形式：<code>$_GET['a'] == md5($_GET['a'])</code></p>
+    <p>绕过方式：<code>a=0e215962017</code>，哈希后也是 0e 开头的数字字符串，比较时二者会被解释为数字。</p>
+  </div>
+
+  <!-- ==================== 数值比较绕过 ==================== -->
+  <div class="section" id="php-compare">
+    <h2>🔢 数值比较绕过 <span class="cmd">Loose Comparison</span></h2>
+    <div class="desc">PHP 弱类型比较（==）的特性。 <span class="tag-chip">[WUSTCTF2020]朴实无华</span></div>
+
+    <div class="sub-h3">弱比较</div>
+    <pre>&lt;?php
+echo "1. 数字和字符串比较时,数字弱等于以数字开头的字符串";
+var_dump(2 == "2abc");   // true
+var_dump(2 == "abc2");   // false
+var_dump(0 == "abc");    // true
+echo "2. 数字和十六进制比较时,十六进制不能有引号";
+var_dump(2 == "0x2");    // false
+var_dump(2 == 0x2);      // true
+var_dump("2" == 0x2);    // true
+var_dump("2a" == 0x2);   // true
+echo "3. 0e开头的字符串,0e后皆为数字的,会被转为数字比较";
+var_dump("0e1234" == "0e5678");  // true
+var_dump("0e1234a" == "0e5678"); // false
+var_dump("1e2" == "100");        // true
+echo "4. 特殊类型";
+var_dump(0 == null);    // true
+var_dump(0 == false);   // true
+var_dump(1 == true);    // true
+var_dump(2 == true);    // true</pre>
+
+    <div class="sub-h3">强比较</div>
+    <p>使用 <code>&amp;&amp;</code> 让两个变量指向相同的内容，可同时通过 <code>===</code> 校验。</p>
+
+    <div class="sub-h3">编码绕过</div>
+    <p>使用 ASCII 编码，例如 PHP 中过滤了 "/" 或无法使用时，可以使用 <code>chr(47)</code> 代替。</p>
+
+    <div class="sub-h3">strcmp() 函数</div>
+    <p>功能：该函数需要两个参数，当两个传入的参数相等时返回 0。该函数无法比较数组。</p>
+    <p>例如前端传参 <code>?a[]=123&amp;b=246</code> 或 <code>?a[]=123&amp;b[]=246</code>，会返回 NULL（弱等于 0）从而绕过。</p>
+    <img class="doc-img" src="../images/image8.png" alt="strcmp 数组绕过">
+    <div class="img-caption">▲ strcmp 数组绕过返回 NULL</div>
+  </div>
+
+  <!-- ==================== 文件包含 ==================== -->
+  <div class="section" id="php-include">
+    <h2>📄 文件包含漏洞 <span class="cmd">LFI</span></h2>
+    <div class="desc"><code>require</code>、<code>include</code>、<code>require_once</code>、<code>include_once</code> 包含文件时，不管文件是什么类型（图片、txt 等），都会直接作为 PHP 文件进行解析。</div>
+    <p>例如后端代码为 <code>include $_GET['a']</code>，此时传参 a 可能存在漏洞，可尝试：</p>
+    <ul>
+      <li><code>?a=flag.php</code></li>
+      <li><code>?a=php://filter/read=convert.base64-encode/resource=flag.php</code> 读取文件内容或脚本源码获取提示。<code>php://filter</code> 专用于读源码 <span class="tag-chip">[ACTF2020 新生赛]Include</span></li>
+    </ul>
+
+    <div class="sub-h3">📖 file_get_contents() 绕过</div>
+    <p>该函数可用于读取文件内容。<span class="tag-chip">[ZJCTF 2019]NiZhuanSiWei</span> 例如有以下代码：</p>
+    <img class="doc-img" src="../images/image9.png" alt="file_get_contents 代码">
+    <div class="img-caption">▲ file_get_contents 校验代码</div>
+    <ul>
+      <li><code>php://input</code> 结合 post 绕过。传参时 <code>?text=php://input</code>，同时 post 中直接传 <code>welcome</code></li>
+      <li><code>?text=data://text/plain,welcome</code></li>
+      <li><code>?text=data://text/plain;base64,d2VsY29tZQ==</code>（如果会检测关键字，则 base64 编码）</li>
+    </ul>
+  </div>
+
+  <!-- ==================== curl_exec ==================== -->
+  <div class="section" id="php-curl">
+    <h2>🌐 curl_exec() 漏洞 <span class="cmd">SSRF</span></h2>
+    <div class="desc">利用：结合伪协议 <code>file://</code> 可以查看文件。</div>
+    <p>例如有如下 PHP 源码：</p>
+    <img class="doc-img" src="../images/image10.png" alt="curl_exec 源码">
+    <div class="img-caption">▲ curl_exec 漏洞代码</div>
+    <p>由于传入 curl_exec 的 url 参数未做过滤，存在漏洞，例如当 <code>$url = file:///var/www/html/flag.php</code> 时可以读取 flag.php 的文件内容。<span class="tag-chip">[网鼎杯 2018]Fakebook</span></p>
+  </div>
+
+  <!-- ==================== 文件上传 ==================== -->
+  <div class="section" id="php-upload">
+    <h2>📤 文件上传 <span class="cmd">File Upload</span></h2>
+    <div class="desc">绕过后端对上传文件类型 / 内容的限制，上传可执行脚本。</div>
+
+    <div class="sub-h3">限制只能图片上传</div>
+    <p>步骤通常为创建木马脚本，并将脚本改为图片后缀，通过 BP 拦截数据包再将后缀改为可执行文件进行上传。若有些后端会检查图片内容，可添加 "GIF89a" 文件头。</p>
+    <p>PHP 可执行文件后缀通常为：<code>phtml</code>、<code>shtml</code>、<code>php3</code>、<code>php4</code>、<code>php5</code>、<code>phps</code> 以及相应大小写替换（视 Apache / php-fpm 的 AddHandler 配置而定，建议逐一尝试）。</p>
+    <img class="doc-img" src="../images/image11.png" alt="文件上传内容">
+    <div class="img-caption">▲ 文件上传木马内容示例</div>
+
+    <div class="sub-h3">.htaccess</div>
+    <p><strong>概述：</strong>htaccess 文件是 Apache 服务器中的一个配置文件，它负责相关目录下的网页配置。通过 htaccess 文件，可以实现网页 301 重定向、自定义 404 错误页面、改变文件扩展名、允许/阻止特定的用户或者目录的访问、禁止目录列表、配置默认文档等功能。</p>
+    <p><strong>用法：</strong>上传一个 .htaccess 文件，将一些其它文件当作可执行脚本。</p>
+    <pre>AddType application/x-httpd-php .jpg</pre>
+    <p>例如 <code>AddType</code> 可以将给定的文件扩展名映射 php 脚本，后续上传 jpg 文件会被当作 php 脚本执行。<span class="tag-chip">[GXYCTF2019]BabyUpload</span></p>
+
+    <div class="sub-h3">.user.ini</div>
+    <p><strong>概述：</strong>.user.ini 是一个可以由用户"自定义"的 php.ini，除了主 php.ini 之外，PHP 还会在网站目录的每个文件夹下扫描 INI 文件。</p>
+    <p><strong>用法：</strong><code>auto_prepend_file</code> 指定一个文件，自动包含在要执行的文件前，类似于在文件前调用了 <code>require()</code> 函数；<code>auto_append_file</code> 类似，只是在文件后面包含。直接写在 .user.ini 中即可。</p>
+    <pre>auto_prepend_file=shell.jpg</pre>
+    <p>上传后，当前含有该 .user.ini 的文件夹下的其它 PHP 文件执行前将自动包含 shell.jpg 文件。<span class="tag-chip">[SUCTF 2019]CheckIn</span></p>
+  </div>
+
+  <!-- ==================== preg_replace ==================== -->
+  <div class="section" id="php-preg">
+    <h2>🔁 preg_replace() 漏洞 <span class="cmd">/e 修饰符</span></h2>
+    <div class="desc">当正则使用 <code>/e</code> 修饰符时，replacement 会被当作 PHP 代码执行。</div>
+    <p><strong>函数：</strong><code>preg_replace(pattern, replacement, subject)</code></p>
+    <p><strong>功能：</strong>将 subject 中满足 pattern 正则的值替换为 replacement。若 subject 是数组则返回数组，否则返回字符串。匹配成功返回替换后的 subject，否则返回原 subject，出错返回 NULL。</p>
+    <p><strong>漏洞代码：</strong></p>
+    <pre>preg_replace('/(\S*)/ei', 'strtolower("\\1")', ${phpinfo()})</pre>
+    <p><strong>解释：</strong><code>/e</code> 表示可以将 subject 当做代码来执行，局限于 PHP ≤ 5.6。<code>strtolower("\\1")</code> 中 <code>\1</code> 有特殊含义，实际上指定的是缓冲区第一个子匹配项。<code>\S*</code> 表示所有非空白字符。<span class="tag-chip">[BJDCTF2020]ZJCTF，不过如此</span></p>
+  </div>
+
+  </div><!-- /category: PHP 代码审计 -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>

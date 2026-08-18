@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · Windows 日志分析</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>事件日志 · 取证 · IIS</small></h1>
+
+  <!-- ============ 模块五：Windows 日志分析 (LogParser) ============ -->
+  <div class="category" id="cat-winlp">
+    <div class="category-title">🪟 Windows 日志分析 (LogParser) <span class="cat-sub">事件日志 · 取证 · IIS</span></div>
+
+    <div class="params" style="border-left-color:#58a6ff;">
+      <div class="params-title">📐 LogParser 是什么</div>
+      <div class="note" style="margin-top:0;">
+        微软出品的命令行日志分析工具，用 <strong>SQL 语法</strong>查询各类日志（事件日志、IIS、CSV、注册表、文件等）。
+        Windows 取证场景中常用来从 <code>.evtx</code> 安全日志中提取登录、进程、账户变动等关键事件。<br>
+        典型命令结构：<code style="color:#ce9178;background:var(--code-bg);padding:0.2rem 0.4rem;border-radius:4px;">LogParser -i:EVT -o:NAT "SELECT 字段 FROM 日志 WHERE 条件"</code>
+      </div>
+    </div>
+
+  <!-- ==================== LogParser 基础 ==================== -->
+  <div class="section" id="winlp-base">
+    <h2>🧰 LogParser 基础 <span class="cmd">LogParser Basics</span></h2>
+    <div class="desc">LogParser 把日志当作数据库表，用 SQL 进行查询。掌握常用参数与事件日志字段，就能快速从海量日志中筛出取证线索。</div>
+    <div class="params">
+      <div class="params-title">⚙️ 常用参数</div>
+      <table>
+        <tr><td class="param">-i:EVT</td><td class="pdesc">输入格式为 Windows 事件日志（兼容 <code>.evt</code> 与 <code>.evtx</code>）</td></tr>
+        <tr><td class="param">-i:W3C</td><td class="pdesc">输入格式为 IIS W3C 日志</td></tr>
+        <tr><td class="param">-i:CSV</td><td class="pdesc">输入格式为 CSV 文件</td></tr>
+        <tr><td class="param">-o:NAT</td><td class="pdesc">输出为自然表格（控制台友好，默认）</td></tr>
+        <tr><td class="param">-o:CSV</td><td class="pdesc">输出为 CSV，便于后续处理</td></tr>
+        <tr><td class="param">-o:DATAGRID</td><td class="pdesc">输出为 GUI 表格（Windows DataGrid 控件，可点击列头排序、可滚动）</td></tr>
+        <tr><td class="param">-o:CHART</td><td class="pdesc">输出为图表（需 Office Web Components）</td></tr>
+        <tr><td class="param">-stats:OFF</td><td class="pdesc">不输出统计信息，结果更干净</td></tr>
+        <tr><td class="param">-q:ON</td><td class="pdesc">安静模式，只输出查询结果</td></tr>
+        <tr><td class="param">-resolveSIDs:ON</td><td class="pdesc">把 SID 解析为可读的账户名</td></tr>
+        <tr><td class="param">-fullEvent:ON</td><td class="pdesc">输出事件的完整字段（含 Message）</td></tr>
+      </table>
+    </div>
+    <div class="params" style="border-left-color:#3fb950;">
+      <div class="params-title">📐 EVT 输入格式常用字段</div>
+      <table>
+        <tr><td class="param">TimeGenerated</td><td class="pdesc">事件发生时间</td></tr>
+        <tr><td class="param">EventID</td><td class="pdesc">事件 ID（取证最核心字段）</td></tr>
+        <tr><td class="param">EventType</td><td class="pdesc">事件类型（1=Error, 2=Warning, 3=Info, 4=SuccessAudit, 5=FailureAudit）</td></tr>
+        <tr><td class="param">EventTypeName</td><td class="pdesc">事件类型名称（Error/Warning/Information/...）</td></tr>
+        <tr><td class="param">SourceName</td><td class="pdesc">产生事件的来源（如 Security/Microsoft-Windows-Security-Auditing）</td></tr>
+        <tr><td class="param">ComputerName</td><td class="pdesc">主机名</td></tr>
+        <tr><td class="param">SID</td><td class="pdesc">触发事件的账户 SID</td></tr>
+        <tr><td class="param">Message</td><td class="pdesc">事件详细描述（含登录账户、源 IP、登录类型等）</td></tr>
+        <tr><td class="param">RecordNumber</td><td class="pdesc">记录号（可定位某条记录）</td></tr>
+        <tr><td class="param">EventCategory</td><td class="pdesc">事件分类编号</td></tr>
+      </table>
+    </div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🧰 查询本地 Security 日志中的全部登录失败事件</div>
+        <pre>LogParser -i:EVT -o:NAT <span class="str">"SELECT TimeGenerated, EventID, Message FROM Security WHERE EventID=4625"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🧰 查询离线 .evtx 文件（取证最常用，避免直接动原机日志）</div>
+        <pre>LogParser -i:EVT -o:NAT <span class="str">"SELECT TimeGenerated, EventID, Message FROM C:\forensic\Security.evtx WHERE EventID IN (4624;4625)"</span></pre>
+        <div class="note">💡 <code>FROM</code> 后可直接跟 <code>.evtx</code> 文件路径，分析前先用 <code>wevtutil epl Security Security.evtx</code> 导出。</div>
+      </div>
+      <div class="example">
+        <div class="title">🧰 按事件 ID 分组统计数量（快速看哪类事件最多）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT EventID, COUNT(*) AS Hits FROM Security GROUP BY EventID ORDER BY Hits DESC"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🧰 按时间范围过滤（排查某次入侵时间段）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, EventID, Message FROM Security WHERE TimeGenerated &gt; '2024-06-01 00:00:00' AND TimeGenerated &lt; '2024-06-01 06:00:00'"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🧰 导出查询结果为 CSV（便于后续 Excel 分析）</div>
+        <pre>LogParser -i:EVT -o:CSV <span class="str">"SELECT * FROM Security WHERE EventID=4624"</span> -q:ON &gt; logon_success.csv</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Windows 事件 ID 速查表 ==================== -->
+  <div class="section" id="winlp-eventid">
+    <h2>📋 Windows 事件 ID 速查表 <span class="cmd">Event ID Reference</span></h2>
+    <div class="desc">Windows 安全审计（Security 日志）中最常见的事件 ID。取证时通常先按这些 ID 过滤，快速锁定登录、进程、账户三类关键行为。</div>
+
+    <div class="sub-h3">🔐 登录 / 认证类</div>
+    <table class="doc-table">
+      <thead><tr><th>Event ID</th><th>含义</th><th>取证关注点</th></tr></thead>
+      <tbody>
+        <tr><td><code>4624</code></td><td>账户成功登录</td><td>看 LogonType、源 IP、账户名，区分本地/网络/RDP</td></tr>
+        <tr><td><code>4625</code></td><td>账户登录失败</td><td>爆破特征：同一账户短时间大量失败</td></tr>
+        <tr><td><code>4634</code></td><td>账户注销</td><td>配合 4624 算会话时长</td></tr>
+        <tr><td><code>4647</code></td><td>用户发起注销</td><td>用户主动注销行为</td></tr>
+        <tr><td><code>4648</code></td><td>使用显式凭据登录（runas）</td><td>排查凭据滥用、横向移动</td></tr>
+        <tr><td><code>4672</code></td><td>新登录被分配特殊权限</td><td>普通账户出现此事件值得警惕</td></tr>
+        <tr><td><code>4776</code></td><td>NTLM 认证（域/工作组）</td><td>看认证是否成功、账户名</td></tr>
+        <tr><td><code>4768</code></td><td>Kerberos TGT 请求</td><td>排查票据请求异常</td></tr>
+        <tr><td><code>4769</code></td><td>Kerberos 服务票据请求</td><td>排查 Kerberoasting 攻击</td></tr>
+        <tr><td><code>4771</code></td><td>Kerberos 预认证失败</td><td>域账户爆破特征</td></tr>
+        <tr><td><code>4779</code></td><td>终端服务会话断开</td><td>RDP 异常断开排查</td></tr>
+        <tr><td><code>4800</code></td><td>工作站被锁定</td><td>用户离开行为</td></tr>
+        <tr><td><code>4801</code></td><td>工作站被解锁</td><td>解锁时间点</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🚀 进程 / 权限类</div>
+    <table class="doc-table">
+      <thead><tr><th>Event ID</th><th>含义</th><th>取证关注点</th></tr></thead>
+      <tbody>
+        <tr><td><code>4688</code></td><td>新进程创建</td><td>看命令行（需开启命令行审计）、父进程</td></tr>
+        <tr><td><code>4689</code></td><td>进程退出</td><td>配合 4688 算进程存活时间</td></tr>
+        <tr><td><code>4673</code></td><td>敏感权限调用</td><td>看调用者账户与权限名（如 SeDebugPrivilege）</td></tr>
+        <tr><td><code>4674</code></td><td>对对象的权限操作</td><td>排查高权限操作</td></tr>
+        <tr><td><code>4697</code></td><td>服务安装（Security 日志）</td><td>排查恶意服务、持久化</td></tr>
+        <tr><td><code>7045</code></td><td>服务安装（System 日志）</td><td>常用于发现后门服务，比 4697 更易出现</td></tr>
+        <tr><td><code>7036</code></td><td>服务状态变化（启动/停止）</td><td>排查服务被关闭（如杀软停止）</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">👤 账户 / 组策略类</div>
+    <table class="doc-table">
+      <thead><tr><th>Event ID</th><th>含义</th><th>取证关注点</th></tr></thead>
+      <tbody>
+        <tr><td><code>4720</code></td><td>用户账户被创建</td><td>排查后门账户</td></tr>
+        <tr><td><code>4722</code></td><td>用户账户被启用</td><td>原本禁用账户被激活</td></tr>
+        <tr><td><code>4723</code></td><td>用户尝试改密码</td><td>用户自己改密码</td></tr>
+        <tr><td><code>4724</code></td><td>密码被重置</td><td>排查谁重置了谁的密码</td></tr>
+        <tr><td><code>4726</code></td><td>用户账户被删除</td><td>痕迹清理行为</td></tr>
+        <tr><td><code>4731</code></td><td>本地安全组被创建</td><td>排查新建特权组</td></tr>
+        <tr><td><code>4732</code></td><td>成员加入本地安全组</td><td>排查被加入 Administrators 组</td></tr>
+        <tr><td><code>4733</code></td><td>成员移出本地安全组</td><td>权限回收</td></tr>
+        <tr><td><code>4738</code></td><td>用户账户被修改</td><td>账户属性变更</td></tr>
+        <tr><td><code>4740</code></td><td>账户被锁定</td><td>爆破触发的锁定策略</td></tr>
+        <tr><td><code>4767</code></td><td>账户被解锁</td><td>排查谁手动解锁</td></tr>
+        <tr><td><code>4719</code></td><td>审计策略被修改</td><td>攻击者关闭审计以隐藏痕迹</td></tr>
+        <tr><td><code>4904</code></td><td>尝试注册安全事件源</td><td>日志篡改排查</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🛡️ 其他高危类</div>
+    <table class="doc-table">
+      <thead><tr><th>Event ID</th><th>含义</th><th>取证关注点</th></tr></thead>
+      <tbody>
+        <tr><td><code>1102</code></td><td>安全审计日志被清除</td><td>🔥 极高危：攻击者擦除痕迹的铁证</td></tr>
+        <tr><td><code>104</code></td><td>System 日志被清除</td><td>日志清理行为</td></tr>
+        <tr><td><code>6416</code></td><td>可移动设备被识别</td><td>排查 U 盘拷数据</td></tr>
+        <tr><td><code>4663</code></td><td>对象访问尝试</td><td>需开启对象访问审计才有</td></tr>
+        <tr><td><code>4657</code></td><td>注册表值被修改</td><td>排查持久化注册表项</td></tr>
+        <tr><td><code>4660</code></td><td>对象被删除</td><td>文件/对象删除排查</td></tr>
+      </tbody>
+    </table>
+
+    <div class="params" style="border-left-color:#f0883e;">
+      <div class="params-title">📐 LogonType（登录类型）速查</div>
+      <table>
+        <tr><td class="param">Type 2</td><td class="pdesc">Interactive —— 本地键盘/屏幕交互登录</td></tr>
+        <tr><td class="param">Type 3</td><td class="pdesc">Network —— 网络登录（共享、SMB、IPC）</td></tr>
+        <tr><td class="param">Type 4</td><td class="pdesc">Batch —— 计划任务登录</td></tr>
+        <tr><td class="param">Type 5</td><td class="pdesc">Service —— 服务登录</td></tr>
+        <tr><td class="param">Type 7</td><td class="pdesc">Unlock —— 屏幕解锁</td></tr>
+        <tr><td class="param">Type 8</td><td class="pdesc">NetworkCleartext —— 明文密码网络登录</td></tr>
+        <tr><td class="param">Type 9</td><td class="pdesc">NewCredentials —— runas /netonly</td></tr>
+        <tr><td class="param">Type 10</td><td class="pdesc">RemoteInteractive —— 🔥 RDP 远程桌面登录</td></tr>
+        <tr><td class="param">Type 11</td><td class="pdesc">CachedInteractive —— 缓存凭据登录（断网登录）</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ==================== 登录认证审计 ==================== -->
+  <div class="section" id="winlp-logon">
+    <h2>🔐 登录认证审计 <span class="cmd">Logon Auditing</span></h2>
+    <div class="desc">从 4624/4625 中提取登录账户、源 IP、登录类型，识别爆破、横向移动、RDP 异常登录等行为。Message 字段中包含这些信息，需用 <code>EXTRACT_TOKEN</code> 提取。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔐 统计登录失败次数（爆破排查起点）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT COUNT(*) AS FailedLogons FROM Security WHERE EventID=4625"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 按账户统计登录失败次数（找被爆破的账户）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT EXTRACT_TOKEN(EXTRACT_TOKEN(Message, 8, 'Account Name'), 0, ' ') AS Account, COUNT(*) AS Hits FROM Security WHERE EventID=4625 GROUP BY Account ORDER BY Hits DESC"</span></pre>
+        <div class="note">💡 4625 的 Message 字段较长，偏移量会因语言版本不同而变化。更稳妥的方式是导出后用 PowerShell <code>Get-WinEvent</code> 提取 <code>Properties</code> 数组。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔐 找出登录失败最多的源 IP（4625 中的 Source Network Address）</div>
+        <pre>LogParser -i:EVT -o:NAT <span class="str">"SELECT EXTRACT_TOKEN(EXTRACT_TOKEN(Message, 16, ' '), 0, ' ') AS SrcIP, COUNT(*) AS Hits FROM Security WHERE EventID=4625 GROUP BY SrcIP ORDER BY Hits DESC"</span></pre>
+        <div class="note">💡 Message 字段偏移会因语言版本不同而变化，建议先 <code>-fullEvent:ON</code> 看一条原文确定偏移。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找所有 RDP 登录成功事件（LogonType=10）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4624 AND Message LIKE '%Logon Type: 10%'"</span></pre>
+        <div class="note">💡 LogonType 10 = RDP。若为 3 则是网络登录（SMB/WMI），3 也是横向移动常用类型。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找非工作时间段的登录成功（异常时间登录）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message INTO offhours.csv FROM Security WHERE EventID=4624 AND TO_STRING(TimeGenerated,'hh') IN ('00';'01';'02';'03';'04';'05';'23')"</span> -o:CSV -q:ON</pre>
+        <div class="note">💡 用 <code>TO_STRING(TimeGenerated,'hh')</code> 提取小时数，过滤 23 点至次日 5 点的登录。也可用 PowerShell：<code>Get-WinEvent -FilterHashtable @{LogName='Security';Id=4624} | ?{$_.TimeCreated.Hour -lt 6 -or $_.TimeCreated.Hour -gt 22}</code></div>
+      </div>
+      <div class="example">
+        <div class="title">🔐 排查 runas / 显式凭据登录（4648）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4648"</span></pre>
+        <div class="note">💡 4648 出现往往意味着有人用 runas、计划任务带凭据、或横向移动工具（如 psexec -u）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔐 排查域内 Kerberoasting（大量 4769）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT QUANTIZE(TimeGenerated, 60) AS Minute, COUNT(*) AS TicketReqs FROM Security WHERE EventID=4769 GROUP BY Minute HAVING TicketReqs &gt; 10 ORDER BY TicketReqs DESC"</span></pre>
+        <div class="note">💡 用 <code>QUANTIZE(TimeGenerated, 60)</code> 按分钟聚合，单分钟内大量 4769（请求服务票据）是 Kerberoasting 的典型特征。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 进程与权限 ==================== -->
+  <div class="section" id="winlp-process">
+    <h2>🚀 进程与权限审计 <span class="cmd">Process &amp; Privilege</span></h2>
+    <div class="desc">4688（进程创建）是取证核心，配合命令行审计可还原攻击者执行的每一条命令；4673/4674/7045 用于发现提权与持久化。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🚀 列出所有新创建的进程（4688）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4688 ORDER BY TimeGenerated DESC"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🚀 排查可疑命令行（需开启进程命令行审计）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4688 AND Message LIKE '%powershell%'"</span> -fullEvent:ON</pre>
+        <div class="note">💡 常见关键字：<code>powershell</code>、<code>cmd /c</code>、<code>certutil</code>、<code>bitsadmin</code>、<code>mshta</code>、<code>rundll32</code>、<code>downloadstring</code>、<code>base64</code>。</div>
+      </div>
+      <div class="example">
+        <div class="title">🚀 排查疑似下载行为（certutil / bitsadmin）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4688 AND (Message LIKE '%certutil%' OR Message LIKE '%bitsadmin%' OR Message LIKE '%iex%' OR Message LIKE '%invoke-%')"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🚀 查找服务安装事件（7045 后门服务排查）</div>
+        <pre>LogParser -i:EVT -o:NAT <span class="str">"SELECT TimeGenerated, Message FROM System WHERE EventID=7045"</span></pre>
+        <div class="note">💡 7045 在 System 日志中；若审计策略开启，Security 中 4697 也会记录。重点关注路径在 <code>temp</code>、<code>Public</code>、单文件名奇怪的服务。</div>
+      </div>
+      <div class="example">
+        <div class="title">🚀 排查杀软/安全服务被停止（7036）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM System WHERE EventID=7036 AND Message LIKE '%stopped%'"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🚀 排查敏感权限调用（4673 SeDebugPrivilege）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4673 AND Message LIKE '%SeDebugPrivilege%'"</span></pre>
+        <div class="note">💡 SeDebugPrivilege 通常只有 SYSTEM/管理员有，普通账户调用此权限多为提权行为。</div>
+      </div>
+      <div class="example">
+        <div class="title">🚀 检查安全审计日志被清除（1102，极高危）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=1102"</span></pre>
+        <div class="note">💡 1102 出现基本可以确认有人在清理痕迹，需立即冻结环境、对照备份日志取证。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 账户与策略 ==================== -->
+  <div class="section" id="winlp-account">
+    <h2>👤 账户与策略审计 <span class="cmd">Account &amp; Policy</span></h2>
+    <div class="desc">4720-4740 系列事件覆盖账户生命周期与组权限变更。取证重点：谁创建了后门账户、谁被加进了 Administrators 组、谁改了审计策略。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">👤 查找所有新建用户账户（4720，后门账户排查）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4720"</span></pre>
+        <div class="note">💡 重点核对：账户名是否奇怪（如 <code>svc_update$</code>、<code>helpdesk</code>）、创建者是否为预期管理员。</div>
+      </div>
+      <div class="example">
+        <div class="title">👤 查找被加入 Administrators 组的成员（4732）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4732 AND Message LIKE '%Administrators%'"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 查找密码被重置事件（4724）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4724"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 查找账户被启用事件（4722，原本禁用的账户被激活）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4722"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 查找账户锁定 / 解锁（4740 / 4767）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, EventID, Message FROM Security WHERE EventID IN (4740;4767)"</span></pre>
+        <div class="note">💡 4740 锁定常由爆破触发，4767 解锁注意是不是管理员手动解锁。</div>
+      </div>
+      <div class="example">
+        <div class="title">👤 查找审计策略被修改（4719，攻击者关闭审计）</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, Message FROM Security WHERE EventID=4719"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 一次性排查账户生命周期所有关键事件</div>
+        <pre>LogParser -i:EVT <span class="str">"SELECT TimeGenerated, EventID, Message FROM Security WHERE EventID IN (4720;4722;4724;4726;4732;4738;4740;4767;4719) ORDER BY TimeGenerated"</span></pre>
+        <div class="note">💡 建议导出为 CSV 供长时间线分析：<code>-o:CSV -q:ON &gt; account_timeline.csv</code>。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== IIS 日志分析 ==================== -->
+  <div class="section" id="winlp-iis">
+    <h2>🌐 IIS 日志分析 <span class="cmd">IIS LogParser</span></h2>
+    <div class="desc">LogParser 对 IIS W3C 日志支持极佳，可用 SQL 语句完成类似 Apache access.log 的统计与攻击排查。默认日志路径：<code>C:\inetpub\logs\LogFiles\W3SVC1\</code>。</div>
+    <div class="params">
+      <div class="params-title">⚙️ IIS W3C 常用字段</div>
+      <table>
+        <tr><td class="param">date / time</td><td class="pdesc">请求日期与时间</td></tr>
+        <tr><td class="param">s-ip</td><td class="pdesc">服务器 IP</td></tr>
+        <tr><td class="param">c-ip</td><td class="pdesc">客户端 IP（访客）</td></tr>
+        <tr><td class="param">cs-method</td><td class="pdesc">请求方法（GET/POST）</td></tr>
+        <tr><td class="param">cs-uri-stem</td><td class="pdesc">请求路径</td></tr>
+        <tr><td class="param">cs-uri-query</td><td class="pdesc">查询字符串</td></tr>
+        <tr><td class="param">sc-status</td><td class="pdesc">状态码</td></tr>
+        <tr><td class="param">sc-bytes</td><td class="pdesc">服务器返回字节数</td></tr>
+        <tr><td class="param">cs(User-Agent)</td><td class="pdesc">客户端 UA</td></tr>
+        <tr><td class="param">cs(Referer)</td><td class="pdesc">来源页</td></tr>
+      </table>
+    </div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🌐 统计访问 IP Top 10</div>
+        <pre>LogParser -i:W3C <span class="str">"SELECT c-ip, COUNT(*) AS Hits FROM *.log GROUP BY c-ip ORDER BY Hits DESC"</span> -q:ON</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 按状态码统计</div>
+        <pre>LogParser -i:W3C <span class="str">"SELECT sc-status, COUNT(*) AS Hits FROM *.log GROUP BY sc-status ORDER BY sc-status"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查找 SQL 注入痕迹</div>
+        <pre>LogParser -i:W3C <span class="str">"SELECT date, time, c-ip, cs-uri-stem, cs-uri-query FROM *.log WHERE cs-uri-query LIKE '%union%' OR cs-uri-query LIKE '%select%' OR cs-uri-query LIKE '%sleep%'"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查找目录扫描 / 路径遍历</div>
+        <pre>LogParser -i:W3C <span class="str">"SELECT date, time, c-ip, cs-uri-stem, sc-status FROM *.log WHERE cs-uri-stem LIKE '%..%' OR cs-uri-stem LIKE '%.env%' OR cs-uri-stem LIKE '%web.config%'"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查找可疑 Webshell 访问（POST + 可执行后缀）</div>
+        <pre>LogParser -i:W3C <span class="str">"SELECT date, time, c-ip, cs-uri-stem FROM *.log WHERE cs-method='POST' AND (cs-uri-stem LIKE '%.asp%' OR cs-uri-stem LIKE '%.aspx%' OR cs-uri-stem LIKE '%.ashx%')"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 按小时统计访问量（看出攻击高峰时段）</div>
+        <pre>LogParser -i:W3C <span class="str">"SELECT QUANTIZE(time, 3600) AS Hour, COUNT(*) AS Hits FROM *.log GROUP BY Hour ORDER BY Hour"</span></pre>
+        <div class="note">💡 <code>QUANTIZE</code> 按指定时间桶聚合，3600 秒 = 1 小时。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 导出某 IP 的全部访问记录（定向取证）</div>
+        <pre>LogParser -i:W3C -o:CSV <span class="str">"SELECT * FROM *.log WHERE c-ip='203.0.113.66'"</span> -q:ON &gt; suspect_ip.csv</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PowerShell Get-WinEvent ==================== -->
+  <div class="section" id="winlp-ps">
+    <h2>⚡ PowerShell Get-WinEvent <span class="cmd">现代 Windows 日志分析</span></h2>
+    <div class="desc">LogParser 适合老系统与跨日志类型 SQL 查询，但 Get-WinEvent 是 Win7+ 内置的现代化方案，<strong>无需安装</strong>、性能更好、支持 FilterHashtable 与 XML 字段深度解析。</div>
+
+    <div class="sub-h3">🆚 LogParser vs Get-WinEvent 对比</div>
+    <table class="doc-table">
+      <thead><tr><th>维度</th><th>LogParser</th><th>Get-WinEvent</th></tr></thead>
+      <tbody>
+        <tr><td>安装</td><td>需单独下载安装</td><td>Windows 7+ 内置</td></tr>
+        <tr><td>语法</td><td>类 SQL，跨日志统一</td><td>PowerShell 管道</td></tr>
+        <tr><td>性能</td><td>较好</td><td>更优（FilterHashtable 直接走事件索引）</td></tr>
+        <tr><td>XML 字段</td><td>需手动 EXTRACT_TOKEN</td><td><code>$_.Properties</code> 直接访问</td></tr>
+        <tr><td>导出格式</td><td>CSV / DATAGRID / CHART 等</td><td>Export-Csv / ConvertTo-Json 等</td></tr>
+        <tr><td>跨日志查询</td><td>支持（FROM Security, System）</td><td>需分别查询后合并</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">⚙️ 核心参数</div>
+    <table>
+      <tr><td class="param">-LogName</td><td class="pdesc">指定日志名（Security / System / Application）</td></tr>
+      <tr><td class="param">-FilterHashtable</td><td class="pdesc">哈希表过滤，性能最佳（推荐）</td></tr>
+      <tr><td class="param">-FilterXml</td><td class="pdesc">用 XML 表达式精确查询</td></tr>
+      <tr><td class="param">-MaxEvents</td><td class="pdesc">限制返回事件数</td></tr>
+      <tr><td class="param">-Oldest</td><td class="pdesc">从最旧的事件开始（必须先开 oldest 才能倒序）</td></tr>
+      <tr><td class="param">-Path</td><td class="pdesc">直接读取 .evtx 文件（离线取证）</td></tr>
+    </table>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">⚡ 查询登录失败事件（4625）最近 50 条</div>
+        <pre>Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} -MaxEvents 50</pre>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 离线分析 .evtx 文件中的登录失败事件</div>
+        <pre>Get-WinEvent -Path C:\forensic\Security.evtx -FilterHashtable @{Id=4625} | Select-Object TimeCreated, Id, Message</pre>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 统计爆破：按账户聚合 4625 出现次数</div>
+        <pre>Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625} | ForEach-Object {
+    $msg = $_.Message
+    if ($msg -match 'Account Name:\s+(.+?)\r') { $matches[1].Trim() }
+} | Group-Object | Sort-Object Count -Descending | Select-Object -First 20</pre>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 查询所有 RDP 登录（4624 LogonType=10）</div>
+        <pre>Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} |
+Where-Object { $_.Message -match 'Logon Type:\s+10' } |
+Select-Object TimeCreated, @{n='User';e={$_.Properties[5].Value}}, @{n='SrcIP';e={$_.Properties[18].Value}}</pre>
+        <div class="note">💡 4624 中字段位置：Properties[5] = TargetUserName，Properties[18] = SourceNetworkAddress（不同 Windows 版本略有差异）。</div>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 查询进程创建（4688），提取命令行</div>
+        <pre>Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688} -MaxEvents 100 |
+ForEach-Object { [PSCustomObject]@{
+    Time = $_.TimeCreated
+    CmdLine = ($_.Message -split "`n" | Where-Object { $_ -match 'Command' })
+}} | Format-Table -Wrap</pre>
+        <div class="note">💡 需在组策略开启 "审核进程创建" 并启用 "包含命令行"，否则 4688 中无命令行内容。</div>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 排查 PowerShell 攻击痕迹（4104 脚本块日志）</div>
+        <pre>Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operational'; Id=4104} |
+Where-Object { $_.Message -match 'IEX|Invoke-|DownloadString|FromBase64' } |
+Select-Object TimeCreated, Message</pre>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 检测日志被清除（1102）</div>
+        <pre>Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102} |
+Select-Object TimeCreated, @{n='Who';e={$_.Properties[1].Value}}</pre>
+        <div class="warn">⚠️ 攻击者常先清日志再动手，看到 1102 应立即冻结环境并比对备份。</div>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 服务被恶意修改（7045 创建可疑服务）</div>
+        <pre>Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045} |
+Where-Object { $_.Message -match 'powershell|cmd|nc\.exe|mimikatz' } |
+Select-Object TimeCreated, Message</pre>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 导出某时间段全部 Security 事件到 CSV</div>
+        <pre>$start = (Get-Date).AddDays(-7)
+Get-WinEvent -FilterHashtable @{LogName='Security'; StartTime=$start} |
+Select-Object TimeCreated, Id, LevelDisplayName, Message |
+Export-Csv -NoTypeInformation -Encoding UTF8 security_7d.csv</pre>
+      </div>
+      <div class="example">
+        <div class="title">⚡ 用 FilterXml 精确组合查询（多 EventID + 时间范围）</div>
+        <pre>$xml = @&quot;
+&lt;QueryList&gt;
+  &lt;Query Id=&quot;0&quot; Path=&quot;Security&quot;&gt;
+    &lt;Select Path=&quot;Security&quot;&gt;
+      *[System[(EventID=4624 or EventID=4625)
+      and TimeCreated[timediff(@SystemTime) &lt;= 86400000]]]&lt;/Select&gt;
+  &lt;/Query&gt;
+&lt;/QueryList&gt;
+&quot;@
+Get-WinEvent -FilterXml $xml</pre>
+        <div class="note">💡 FilterXml 适合复杂查询（多 EventID、子条件组合），且可保存为 .xml 模板复用。时间过滤用 <code>timediff(@SystemTime) &lt;= 毫秒数</code>（示例 86400000 = 24 小时），不存在 <code>timerelative</code> 这种写法。</div>
+      </div>
+    </div>
+
+    <div class="sub-h3">🧰 配套常用命令</div>
+    <table class="doc-table">
+      <thead><tr><th>需求</th><th>命令</th></tr></thead>
+      <tbody>
+        <tr><td>列出所有日志名</td><td><code>Get-WinEvent -ListLog *</code></td></tr>
+        <tr><td>列出所有 Provider</td><td><code>Get-WinEvent -ListProvider *</code></td></tr>
+        <tr><td>导出 .evtx</td><td><code>wevtutil epl Security C:\forensic\Security.evtx</code></td></tr>
+        <tr><td>查询某 Provider 所有事件</td><td><code>Get-WinEvent -ProviderName Microsoft-Windows-Security-Auditing</code></td></tr>
+        <tr><td>查看事件字段位置</td><td><code>$event = Get-WinEvent ...; $event.Properties</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footnote">
+    ⚡ Windows 取证黄金法则：<strong>先快照后分析</strong> · 现场用 <code>wevtutil epl &lt;LogName&gt; &lt;file.evtx&gt;</code> 导出 .evtx，再到分析机用 LogParser 或 Get-WinEvent 离线处理；遇到 1102（日志清除）务必冻结环境并对照备份。
+  </div>
+
+  </div><!-- /category: Windows 日志分析 (LogParser) -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>

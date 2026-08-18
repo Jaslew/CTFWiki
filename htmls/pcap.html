@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · 抓包分析</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>tshark / tcpdump</small></h1>
+
+  <!-- ============ 模块二：抓包分析 ============ -->
+  <div class="category" id="cat-pcap">
+    <div class="category-title">📡 抓包分析 <span class="cat-sub">tshark / tcpdump</span></div>
+
+  <!-- ==================== tshark / tcpdump ==================== -->
+  <div class="section" id="tcpdump">
+    <h2><span class="cmd">tshark</span> / <span class="cmd">tcpdump</span> 抓包分析</h2>
+    <div class="desc">分析 pcap 文件或实时抓包。tshark 是 Wireshark 命令行版，支持协议解析字段提取；tcpdump 轻量，用 BPF 过滤。</div>
+    <div class="params">
+      <div class="params-title">⚙️ tshark 常用参数</div>
+      <table>
+        <tr><td class="param">-r file</td><td class="pdesc">读取 pcap 文件</td></tr>
+        <tr><td class="param">-T fields</td><td class="pdesc">输出指定字段（配合 -e）</td></tr>
+        <tr><td class="param">-e field</td><td class="pdesc">指定输出字段，如 <code>-e usb.capdata</code> <code>-e http.request.uri</code></td></tr>
+        <tr><td class="param">-Y filter</td><td class="pdesc">显示过滤器（Wireshark 语法）</td></tr>
+        <tr><td class="param">-q</td><td class="pdesc">安静模式，常配合统计</td></tr>
+      </table>
+      <div class="params-title" style="margin-top:0.8rem;">⚙️ tcpdump 常用参数</div>
+      <table>
+        <tr><td class="param">-i iface</td><td class="pdesc">指定网络接口</td></tr>
+        <tr><td class="param">-w file</td><td class="pdesc">抓包写入文件</td></tr>
+        <tr><td class="param">-r file</td><td class="pdesc">读取 pcap 文件</td></tr>
+        <tr><td class="param">-n</td><td class="pdesc">不解析名称（显示 IP / 端口数字）</td></tr>
+        <tr><td class="param">-c N</td><td class="pdesc">抓 N 个包后停止</td></tr>
+        <tr><td class="param">port / host</td><td class="pdesc">BPF 过滤，如 <code>port 80</code> <code>host 1.2.3.4</code></td></tr>
+      </table>
+    </div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">📡 从 pcap 提取 USB 数据（CTF 常见）</div>
+        <pre>tshark -r capture.pcap -T fields -e usb.capdata</pre>
+      </div>
+      <div class="example">
+        <div class="title">📡 捕获 80 端口流量写入文件</div>
+        <pre>tcpdump -i eth0 -w http.pcap port 80</pre>
+      </div>
+      <div class="example">
+        <div class="title">📡 提取 HTTP 请求 URL</div>
+        <pre>tshark -r capture.pcap -Y <span class="str">"http.request"</span> -T fields -e http.request.uri</pre>
+      </div>
+      <div class="example">
+        <div class="title">📡 提取 DNS 查询的域名</div>
+        <pre>tshark -r capture.pcap -Y <span class="str">"dns.qr == 0"</span> -T fields -e dns.qry.name | sort -u</pre>
+      </div>
+      <div class="example">
+        <div class="title">📡 提取发往指定 IP 的 DNS 查询名首段并拼接成一行</div>
+        <pre>tshark -r capture.pcap -Y <span class="str">"ip.dst == 192.168.50.31"</span> -T fields -e dns.qry.name | cut -d <span class="str">'.'</span> -f 1 | tr -d <span class="str">'\n'</span></pre>
+        <div class="note">💡 说明：过滤目标 IP 为 192.168.50.31 的流量，提取 DNS 查询名，按 <code>.</code> 取第 1 段（子域名），最后去除所有换行拼成一行。常用于 DNS 隧道 / 数据外泄场景中还原被拆分传输的数据。</div>
+      </div>
+      <div class="example">
+        <div class="title">📡 提取所有 IP 通信对</div>
+        <pre>tshark -r capture.pcap -T fields -e ip.src -e ip.dst | sort -u</pre>
+      </div>
+      <div class="example">
+        <div class="title">📡 过滤指定 IP 的流量</div>
+        <pre>tcpdump -r capture.pcap -n host 192.168.1.100</pre>
+      </div>
+      <div class="example">
+        <div class="title">📡 提取 HTTP POST 提交的数据</div>
+        <pre>tshark -r capture.pcap -Y <span class="str">"http.request.method == POST"</span> -T fields -e http.file_data</pre>
+      </div>
+      <div class="example">
+        <div class="title">📡 实时抓取并显示 ASCII 数据内容</div>
+        <pre>tcpdump -i eth0 -A -s0 port 80</pre>
+      </div>
+    </div>
+  </div>
+
+  </div><!-- /category: 抓包分析 -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>

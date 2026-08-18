@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · Apache 日志分析</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>access.log 场景化用例</small></h1>
+
+  <!-- ============ 模块三：Apache 日志分析 ============ -->
+  <div class="category" id="cat-apache">
+    <div class="category-title">📋 Apache 日志分析 <span class="cat-sub">access.log 场景化用例</span></div>
+
+    <div class="params" style="border-left-color:#58a6ff;">
+      <div class="params-title">📐 Apache combined 日志格式参考</div>
+      <div class="note" style="margin-top:0;">
+        典型 access.log 一行：<br>
+        <code style="color:#ce9178;background:var(--code-bg);padding:0.2rem 0.4rem;border-radius:4px;">192.168.1.1 - - [10/Oct/2023:13:55:36 +0800] "GET /index.html HTTP/1.1" 200 2326 "http://ref.com" "Mozilla/5.0"</code><br>
+        awk 字段映射：<code>$1</code>=IP · <code>$4/$5</code>=时间 · <code>$6</code>=请求方法 · <code>$7</code>=URL · <code>$9</code>=状态码 · <code>$10</code>=字节数 · <code>$11</code>=Referer · <code>$12+</code>=UA
+      </div>
+    </div>
+
+  <!-- ==================== PV / UV ==================== -->
+  <div class="section" id="apache-pvuv">
+    <h2>📈 PV / UV 统计</h2>
+    <div class="desc">PV（Page View）页面浏览量，UV（Unique Visitor）独立访客数，衡量站点访问规模。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">📈 统计总访问量 PV（日志总行数）</div>
+        <pre>wc -l access.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">📈 统计独立 IP 数 UV</div>
+        <pre>awk <span class="str">'{print $1}'</span> access.log | sort -u | wc -l</pre>
+      </div>
+      <div class="example">
+        <div class="title">📈 统计某天的 PV</div>
+        <pre>grep <span class="str">"10/Oct/2023"</span> access.log | wc -l</pre>
+      </div>
+      <div class="example">
+        <div class="title">📈 按天统计 PV（按日期分组）</div>
+        <pre>awk <span class="str">'{print $4}'</span> access.log | cut -d: -f1 | tr -d <span class="str">'['</span> | sort | uniq -c</pre>
+      </div>
+      <div class="example">
+        <div class="title">📈 统计某 URL 的访问次数</div>
+        <pre>awk <span class="str">'$7=="/index.html"'</span> access.log | wc -l</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Top IP / URL ==================== -->
+  <div class="section" id="apache-topip">
+    <h2>🏆 Top IP / URL</h2>
+    <div class="desc">找出访问最频繁的 IP 和 URL，定位热点资源或可疑高频访问。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🏆 访问最多的 IP Top 10</div>
+        <pre>awk <span class="str">'{print $1}'</span> access.log | sort | uniq -c | sort -nr | head -10</pre>
+      </div>
+      <div class="example">
+        <div class="title">🏆 访问最多的 URL Top 10</div>
+        <pre>awk <span class="str">'{print $7}'</span> access.log | sort | uniq -c | sort -nr | head -10</pre>
+      </div>
+      <div class="example">
+        <div class="title">🏆 某个 IP 访问的所有 URL</div>
+        <pre>awk <span class="str">'$1=="192.168.1.100" {print $7}'</span> access.log | sort | uniq -c | sort -nr</pre>
+      </div>
+      <div class="example">
+        <div class="title">🏆 访问最多的请求方法</div>
+        <pre>awk <span class="str">'{print $6}'</span> access.log | sort | uniq -c | sort -nr</pre>
+      </div>
+      <div class="example">
+        <div class="title">🏆 统计每个 IP 访问的不同 URL 数量（找扫描器）</div>
+        <pre>awk <span class="str">'{print $1, $7}'</span> access.log | sort -u | awk <span class="str">'{print $1}'</span> | sort | uniq -c | sort -nr | head</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 状态码分析 ==================== -->
+  <div class="section" id="apache-status">
+    <h2>🔢 状态码分析</h2>
+    <div class="desc">HTTP 状态码分布反映服务健康度与异常请求。4xx/5xx 集中出现需重点关注。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔢 统计各状态码出现次数</div>
+        <pre>awk <span class="str">'{print $9}'</span> access.log | sort | uniq -c | sort -nr</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔢 统计 404 错误次数</div>
+        <pre>awk <span class="str">'$9==404'</span> access.log | wc -l</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔢 404 最多的 URL Top 10（找扫描行为）</div>
+        <pre>awk <span class="str">'$9==404 {print $7}'</span> access.log | sort | uniq -c | sort -nr | head -10</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔢 统计 5xx 服务器错误</div>
+        <pre>awk <span class="str">'$9 ~ /^5/'</span> access.log | wc -l</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔢 403 禁止访问的 IP Top 10</div>
+        <pre>awk <span class="str">'$9==403 {print $1}'</span> access.log | sort | uniq -c | sort -nr | head -10</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔢 某状态码的访问详情（含 IP、URL）</div>
+        <pre>awk <span class="str">'$9==500 {print $1, $7}'</span> access.log</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 流量统计 ==================== -->
+  <div class="section" id="apache-traffic">
+    <h2>💾 流量统计</h2>
+    <div class="desc">统计请求产生的流量（字节数），第 10 列为响应字节数。注意日志中 <code>-</code> 表示无数据，需过滤。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">💾 统计总流量（字节）</div>
+        <pre>awk <span class="str">'{sum+=$10} END {print sum}'</span> access.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">💾 统计总流量（换算 MB）</div>
+        <pre>awk <span class="str">'{sum+=$10} END {printf "%.2f MB\n", sum/1024/1024}'</span> access.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">💾 流量消耗最多的 IP Top 10</div>
+        <pre>awk <span class="str">'{ip[$1]+=$10} END {for(i in ip) print ip[i], i}'</span> access.log | sort -nr | head -10</pre>
+      </div>
+      <div class="example">
+        <div class="title">💾 流量消耗最多的 URL Top 10</div>
+        <pre>awk <span class="str">'{url[$7]+=$10} END {for(u in url) print url[u], u}'</span> access.log | sort -nr | head -10</pre>
+      </div>
+      <div class="example">
+        <div class="title">💾 过滤无效字节数（-），统计有效流量</div>
+        <pre>awk <span class="str">'$10 != "-" {sum+=$10} END {printf "%.2f GB\n", sum/1024/1024/1024}'</span> access.log</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 攻击痕迹排查 ==================== -->
+  <div class="section" id="apache-attack">
+    <h2>🚨 攻击痕迹排查</h2>
+    <div class="desc">从 access.log 中识别 SQL 注入、目录扫描、命令执行等攻击行为。重点检查 URL 与 UA 中的特征字符串。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🚨 排查 SQL 注入（URL 中含敏感关键词）</div>
+        <pre>grep -iE <span class="str">"(union|select|sleep|benchmark|load_file|information_schema)"</span> access.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚨 排查目录扫描 / 路径遍历</div>
+        <pre>grep -iE <span class="str">"(\.\./|\.\.\\\\|/etc/passwd|/proc/self)"</span> access.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚨 排查命令执行 / Webshell</div>
+        <pre>grep -iE <span class="str">"(system|exec|passthru|shell_exec|eval|base64_decode)"</span> access.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚨 识别常见扫描器 UA</div>
+        <pre>awk -F<span class="str">'"'</span> <span class="str">'{print $6}'</span> access.log | grep -iE <span class="str">"(sqlmap|nikto|nmap|masscan|dirbuster|wpscan|acunetix)"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🚨 找高频访问同一 URL 的 IP（CC / 爆破）</div>
+        <pre>awk <span class="str">'{print $1, $7}'</span> access.log | sort | uniq -c | sort -nr | head -20</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚨 找短时间内大量请求的 IP（按秒统计，查 CC）</div>
+        <pre>awk <span class="str">'{print $4}'</span> access.log | cut -c 2-21 | sort | uniq -c | sort -nr | head</pre>
+        <div class="note">💡 $4 形如 <code>[10/Oct/2023:13:55:36</code>，第 1 个字符是 <code>[</code>，因此取 <code>2-21</code> 才能拿到完整到秒的时间戳（取 2-20 会截掉秒的个位，变成 10 秒粒度）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🚨 查看上传类请求（POST + 可疑后缀）</div>
+        <pre>awk <span class="str">'$6=="\"POST" && $7 ~ /\.(php|jsp|asp|war)$/ {print $1, $7}'</span> access.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚨 提取所有尝试访问 .env / .git 的请求</div>
+        <pre>grep -E <span class="str">"\.(env|git|svn|htaccess)"</span> access.log</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 爬虫识别 ==================== -->
+  <div class="section" id="apache-crawler">
+    <h2>🕷️ 爬虫识别</h2>
+    <div class="desc">从 User-Agent 识别搜索引擎爬虫与恶意采集，评估爬虫流量占比。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🕷️ 统计搜索引擎爬虫访问次数</div>
+        <pre>awk -F<span class="str">'"'</span> <span class="str">'{print $6}'</span> access.log | grep -iE <span class="str">"(bot|spider|crawler)"</span> | sort | uniq -c | sort -nr</pre>
+      </div>
+      <div class="example">
+        <div class="title">🕷️ 识别 Google 爬虫</div>
+        <pre>awk -F<span class="str">'"'</span> <span class="str">'{print $6}'</span> access.log | grep -i <span class="str">"googlebot"</span> | wc -l</pre>
+      </div>
+      <div class="example">
+        <div class="title">🕷️ 识别百度爬虫</div>
+        <pre>awk -F<span class="str">'"'</span> <span class="str">'{print $6}'</span> access.log | grep -i <span class="str">"baiduspider"</span> | wc -l</pre>
+      </div>
+      <div class="example">
+        <div class="title">🕷️ 统计爬虫流量占总流量比例</div>
+        <pre>awk -F<span class="str">'"'</span> <span class="str">'{print $6}'</span> access.log | grep -icE <span class="str">"(bot|spider)"</span></pre>
+        <div class="note">💡 配合总 PV 即可算出爬虫占比。</div>
+      </div>
+      <div class="example">
+        <div class="title">🕷️ 查看非浏览器 UA（排查恶意采集）</div>
+        <pre>awk -F<span class="str">'"'</span> <span class="str">'{print $6}'</span> access.log | grep -ivE <span class="str">"(mozilla|chrome|safari|firefox|opera|edge)"</span> | sort | uniq -c | sort -nr</pre>
+      </div>
+      <div class="example">
+        <div class="title">🕷️ 伪造 Googlebot 验证（反向 DNS 核验真伪）</div>
+        <pre>awk -F<span class="str">'"'</span> <span class="str">'$6 ~ /Googlebot/ {print $1}'</span> access.log | sort -u | while read ip; do host $ip; done | grep -v googlebot.com</pre>
+        <div class="note">💡 真正的 Googlebot 反向解析会落在 googlebot.com / google.com 域下。</div>
+      </div>
+    </div>
+  </div>
+
+  </div><!-- /category: Apache 日志分析 -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>

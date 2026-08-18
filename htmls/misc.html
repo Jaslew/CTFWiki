@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · Misc 杂项</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>压缩包 · 文件头 · 编码 · 流量</small></h1>
+
+  <!-- ============ 模块十：Misc 杂项 ============ -->
+  <div class="category" id="cat-misc">
+    <div class="category-title">🧩 Misc 杂项 <span class="cat-sub">压缩包 · 文件头 · 编码 · 流量</span></div>
+
+  <!-- ==================== 压缩包与文件头 ==================== -->
+  <div class="section" id="misc-zip">
+    <h2>🗜️ 压缩包与文件头 <span class="cmd">ZIP / File Headers</span></h2>
+    <div class="desc">通过文件头判断真实类型，通过修改 ZIP 加密标志位实现伪加密 / 解密。</div>
+
+    <div class="sub-h3">📦 ZIP 文件结构</div>
+    <p>一个 ZIP 文件由三个部分组成：压缩源文件数据区 + 压缩源文件目录区 + 压缩源文件目录结束标志。</p>
+    <table class="doc-table">
+      <thead><tr><th>区域</th><th>开头标志</th></tr></thead>
+      <tbody>
+        <tr><td>压缩源文件数据区</td><td><code>50 4B 03 04</code></td></tr>
+        <tr><td>压缩源文件目录区</td><td><code>50 4B 01 02</code></td></tr>
+        <tr><td>压缩源文件结束区</td><td><code>50 4B 05 06</code></td></tr>
+      </tbody>
+    </table>
+    <p>在紧跟目录区开头往后第 9、10 位的 <code>00 00</code> 是全局方式位标记（有无加密）。当数字为奇数是加密，为偶数时不加密，可改成 <code>00 00</code> 解伪加密；改为 <code>09 00</code> 则提示有密码。</p>
+    <img class="doc-img" src="../images/image12.png" alt="ZIP 伪加密">
+    <div class="img-caption">▲ ZIP 伪加密标志位（绿框 09 00）</div>
+
+    <div class="sub-h3">🔎 常用文件头</div>
+    <table class="doc-table">
+      <thead><tr><th>类型</th><th>开头</th><th>结尾</th><th>特征</th></tr></thead>
+      <tbody>
+        <tr><td>JPG</td><td><code>FF D8 FF</code></td><td><code>FF D9</code></td><td>开头可查到 JFIF 字样</td></tr>
+        <tr><td>PNG</td><td><code>89 50 4E</code></td><td><code>42 60 82</code></td><td>开头乱码接 PNG，含 IHDR / IEND</td></tr>
+        <tr><td>GIF</td><td>—</td><td>—</td><td>ASCII 开头为 GIF89a</td></tr>
+        <tr><td>ZIP</td><td><code>50 4B 03 04</code></td><td>—</td><td>ASCII 开头为 PK</td></tr>
+        <tr><td>RAR</td><td>—</td><td>—</td><td>ASCII 开头为 Rar!</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h4">JPG 文件头</div>
+    <img class="doc-img" src="../images/image13.png" alt="JPG 文件头">
+    <div class="img-caption">▲ JPG 文件头 FF D8 FF</div>
+    <img class="doc-img" src="../images/image14.png" alt="JPG 文件尾">
+    <div class="img-caption">▲ JPG 文件尾 FF D9</div>
+
+    <div class="sub-h4">PNG 文件头</div>
+    <img class="doc-img" src="../images/image15.png" alt="PNG 文件头">
+    <div class="img-caption">▲ PNG 文件头 89 50 4E</div>
+    <img class="doc-img" src="../images/image16.png" alt="PNG IHDR/IEND">
+    <div class="img-caption">▲ PNG 中的 IHDR 与 IEND 标记</div>
+
+    <div class="sub-h3">🖼️ 图片解密步骤</div>
+    <p>查看属性 → winhex → Stegsolve → CRC 宽高校验 → 考虑隐写。</p>
+  </div>
+
+  <!-- ==================== 编码基础 ==================== -->
+  <div class="section" id="misc-encode">
+    <h2>🔤 编码基础 <span class="cmd">Base16 / 32 / 64</span></h2>
+    <div class="desc">识别常见编码的字符集，辅助快速判断。</div>
+    <table class="doc-table">
+      <thead><tr><th>编码</th><th>字符集</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>Base16</td><td>0-9 A-F</td><td>即 HEX 编码</td></tr>
+        <tr><td>Base32</td><td>A-Z, 2-7</td><td>使用 "=" 填充，适合人类口头报读或手工输入</td></tr>
+        <tr><td>Base64</td><td>A-Z, a-z, 0-9, +, /</td><td>最常见</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ==================== 流量包分析 ==================== -->
+  <div class="section" id="misc-pcap">
+    <h2>📡 Pcap 流量包分析 <span class="cmd">tshark</span></h2>
+    <div class="desc">从 pcap 流量包中提取被拆分传输的数据（如 DNS 隧道外泄）。</div>
+    <pre>tshark -r capture.pcap -Y "ip.dst == 192.168.50.31" -T fields -e dns.qry.name | cut -d '.' -f 1 | tr -d '\n'</pre>
+    <table class="doc-table">
+      <thead><tr><th>参数</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td><code>-r capture.pcap</code></td><td>读取流量包</td></tr>
+        <tr><td><code>-Y "ip.dst == 192.168.50.31"</code></td><td>只筛选目标 IP 为 192.168.50.31 的数据包（GUI 面板中应用显示过滤器可查询）</td></tr>
+        <tr><td><code>-T fields -e dns.qry.name</code></td><td>提取 DNS 查询中的完整域名（如 504b03041400090.evil.me），-e 后的字段可从 GUI 显示过滤器获取</td></tr>
+        <tr><td><code>cut -d '.' -f 1</code></td><td>以 . 为分隔符，取第一段（即 504b03041400090）</td></tr>
+        <tr><td><code>tr -d '\n'</code></td><td>删除所有换行符，将片段按数据包出现的时间顺序首尾拼接成一个长字符串</td></tr>
+      </tbody>
+    </table>
+    <div class="sub-h3">🌐 HTTP 基础知识</div>
+    <ul>
+      <li><code>X-Forwarded-For</code>：保存客户端 IP 地址以及中间的代理服务器地址</li>
+      <li><code>Referer</code>：保存上一个页面的 URL 地址，即从哪一个网址跳转过来的</li>
+      <li>网页状态码：20x 成功；30x 重定向；40x 客户端错误；50x 服务器错误</li>
+      <li>get 请求参数可以使用 post 请求来尝试</li>
+    </ul>
+  </div>
+
+  <!-- ==================== 隐写与取证工具 ==================== -->
+  <div class="section" id="misc-stego">
+    <h2>🕵️ 隐写与取证工具 <span class="cmd">binwalk / foremost / steghide / zsteg / exiftool</span></h2>
+    <div class="desc">CTF Misc 中最常用的文件分离、隐写提取与元数据分析工具集合。建议先 <code>file</code> 判断类型，再按类型选择对应工具。</div>
+
+    <div class="sub-h3">📦 binwalk —— 固件 / 文件分离</div>
+    <div class="desc">扫描文件中的内置签名（magic），识别嵌入的 ZIP / RAR / PNG / gzip 等并提取。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔍 扫描文件中嵌入的其他文件 / 固件头</div>
+        <pre>binwalk image.png</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 自动提取所有嵌入文件（生成 _image.png.extracted 目录）</div>
+        <pre>binwalk -e image.png</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 递归提取（对提取结果继续扫描）</div>
+        <pre>binwalk -eM image.png</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 指定手动提取（不依赖 binwalk 自带的 unrar/7z）</div>
+        <pre>binwalk -D <span class="str">'.*'</span> image.png</pre>
+        <div class="note">💡 <code>-e</code> 依赖系统已安装的 7z / unzip 等，提取失败时可用 <code>-D</code> 手动指定。</div>
+      </div>
+    </div>
+
+    <div class="sub-h3">🧰 foremost —— 文件雕刻（carving）</div>
+    <div class="desc">按文件头/尾雕刻恢复被删除或合并的文件，比 binwalk 更鲁棒，常用于 binwalk 失败时。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔍 从镜像中恢复所有支持的类型（默认图片/文档/压缩包等）</div>
+        <pre>foremost image.dd</pre>
+        <div class="note">💡 结果默认输出到 <code>output/</code> 目录。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔍 只提取指定类型（如 png 与 zip）</div>
+        <pre>foremost -t png,zip -i image.dd -o output/</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 从 pcap 流量包中提取传输的文件</div>
+        <pre>foremost -i capture.pcap -o output/</pre>
+      </div>
+    </div>
+
+    <div class="sub-h3">🖼️ steghide —— 图片 / 音频隐写</div>
+    <div class="desc">在 JPEG / BMP / WAV / AU 中嵌入或提取隐藏数据，常配合密码。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔍 提取隐藏数据（空密码）</div>
+        <pre>steghide extract -sf image.jpg -p <span class="str">""</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 提取隐藏数据（指定密码）</div>
+        <pre>steghide extract -sf image.jpg -p <span class="str">"password123"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 查看隐藏数据信息（不提取）</div>
+        <pre>steghide info image.jpg -p <span class="str">"password123"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 向图片中嵌入数据（出题 / 验证）</div>
+        <pre>steghide embed -cf cover.jpg -ef secret.txt -p <span class="str">"password123"</span></pre>
+        <div class="note">💡 注意 embed 用 <code>-cf</code>（cover file），extract 用 <code>-sf</code>（stego file），两者不要混淆。steghide 不支持 PNG，遇到 PNG 改用 zsteg / stegsolve。</div>
+      </div>
+    </div>
+
+    <div class="sub-h3">🟢 zsteg —— PNG / BMP LSB 隐写</div>
+    <div class="desc">检测 PNG / BMP 中 LSB（最低有效位）隐写，自动尝试多种通道组合。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔍 自动检测 LSB 隐写（最常用）</div>
+        <pre>zsteg image.png</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 尝试所有已知通道 / 方法组合（最全但最慢）</div>
+        <pre>zsteg -a image.png</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 提取指定通道数据（如 b1,rgb,lsb,xy）</div>
+        <pre>zsteg -e b1,rgb,lsb,xy image.png &gt; out.bin</pre>
+      </div>
+    </div>
+
+    <div class="sub-h3">📷 exiftool —— 元数据查看</div>
+    <div class="desc">查看图片 / 文档的 EXIF、GPS、注释等元数据，flag 常藏在 Comment / Copyright 字段。</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔍 查看图片全部元数据</div>
+        <pre>exiftool image.jpg</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 只查看注释字段（CTF 常见藏 flag 处）</div>
+        <pre>exiftool -Comment -Copyright -UserComment image.jpg</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 查看 GPS 信息（地理定位题）</div>
+        <pre>exiftool -GPS* image.jpg</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔍 递归查看目录下所有图片元数据</div>
+        <pre>exiftool -r /path/to/images/</pre>
+      </div>
+    </div>
+
+    <div class="sub-h3">🧪 其他常见辅助工具</div>
+    <table class="doc-table">
+      <thead><tr><th>工具</th><th>用途</th><th>典型命令</th></tr></thead>
+      <tbody>
+        <tr><td>stegsolve</td><td>图片通道分析（GUI，逐通道查看）</td><td><code>java -jar stegsolve.jar</code></td></tr>
+        <tr><td>outguess</td><td>JPEG 隐写提取</td><td><code>outguess -r image.jpg out.txt</code></td></tr>
+        <tr><td>jphide / jpseek</td><td>JPHide 隐写提取</td><td><code>jpseek -f image.jpg out.txt</code>（Windows 版为 jpseek.exe，需同一版本的 JPHS）</td></tr>
+        <tr><td>pngcheck</td><td>验证 PNG 完整性 / 查看Chunks</td><td><code>pngcheck -v image.png</code></td></tr>
+        <tr><td>audacity / sonic-visualiser</td><td>音频频谱图分析（频谱隐写）</td><td>GUI 打开，切换频谱视图</td></tr>
+        <tr><td>stegpy</td><td>PNG / BMP 隐写（带密码）</td><td><code>stegpy image.png -p</code></td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🎯 Misc 解题思路速查</div>
+    <ul>
+      <li><strong>拿到未知文件</strong>：先 <code>file</code> → <code>binwalk</code> → <code>foremost</code> → <code>strings</code> → <code>xxd | head</code></li>
+      <li><strong>JPG</strong>：exiftool 查元数据 → steghide 提取 → stegsolve 看通道 → outguess</li>
+      <li><strong>PNG</strong>：pngcheck 查完整性 → zsteg 检测 LSB → stegsolve → 修改宽高（CRC 校验）</li>
+      <li><strong>GIF</strong>：分离帧 <code>convert image.gif frame.png</code> → 逐帧分析</li>
+      <li><strong>音频</strong>：audacity 看频谱 / 波形 → sonic-visualiser → LSB 隐写（如 morse）</li>
+      <li><strong>压缩包</strong>：伪加密改标志位 → 明文攻击（已知部分明文） → 暴力破解（ARCHPR / fcrackzip）</li>
+    </ul>
+  </div>
+
+  </div><!-- /category: Misc 杂项 -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>

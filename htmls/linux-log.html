@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · Linux 系统日志分析</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>SSH · sudo · cron · 持久化排查</small></h1>
+
+  <!-- ============ 模块四：Linux 系统日志分析 ============ -->
+  <div class="category" id="cat-linuxlog">
+    <div class="category-title">🐧 Linux 系统日志分析 <span class="cat-sub">SSH · sudo · cron · 持久化排查</span></div>
+    <div class="desc">Linux 系统日志分散在 /var/log/ 下多个文件中，按服务/类型组织。本模块覆盖 CTF 取证与应急响应中常用的日志位置与排查脚本。</div>
+
+  <!-- ==================== 日志位置速查 ==================== -->
+  <div class="section" id="linuxlog-paths">
+    <h2>📂 日志位置速查 <span class="cmd">/var/log/*</span></h2>
+    <div class="desc">不同发行版日志命名略有差异（Debian/Ubuntu 用 auth.log，RHEL/CentOS 用 secure），journald 是现代系统的统一入口。</div>
+
+    <div class="sub-h3">📋 常见日志文件位置表</div>
+    <table class="doc-table">
+      <thead><tr><th>路径</th><th>说明</th><th>关注重点</th></tr></thead>
+      <tbody>
+        <tr><td><code>/var/log/auth.log</code></td><td>Debian/Ubuntu 认证日志（SSH、sudo、su）</td><td>Failed password、session opened、sudo</td></tr>
+        <tr><td><code>/var/log/secure</code></td><td>RHEL/CentOS 认证日志（等价 auth.log）</td><td>同上</td></tr>
+        <tr><td><code>/var/log/syslog</code> / <code>messages</code></td><td>系统全局日志</td><td>服务启停、内核事件、OOM</td></tr>
+        <tr><td><code>/var/log/kern.log</code></td><td>内核日志</td><td>网卡异常、模块加载</td></tr>
+        <tr><td><code>/var/log/dmesg</code></td><td>启动信息（dmesg 命令）</td><td>硬件异常、驱动加载</td></tr>
+        <tr><td><code>/var/log/cron</code> / <code>/var/log/cron.log</code></td><td>定时任务日志</td><td>异常任务执行</td></tr>
+        <tr><td><code>/var/log/mail.log</code></td><td>邮件服务日志</td><td>邮件外泄、爆破 SMTP</td></tr>
+        <tr><td><code>/var/log/lastlog</code></td><td>二进制，记录每个用户最后登录（lastlog 命令）</td><td>新增账户登录</td></tr>
+        <tr><td><code>/var/log/wtmp</code></td><td>二进制，登录历史（last 命令）</td><td>异常 IP / 时间登录</td></tr>
+        <tr><td><code>/var/log/btmp</code></td><td>二进制，登录失败历史（lastb 命令）</td><td>爆破特征</td></tr>
+        <tr><td><code>/var/run/utmp</code></td><td>二进制，当前登录用户（w / who）</td><td>当前可疑会话</td></tr>
+        <tr><td><code>/var/log/faillog</code></td><td>登录失败记录（faillog 命令）</td><td>账户爆破</td></tr>
+        <tr><td><code>/var/log/audit/audit.log</code></td><td>auditd 审计日志</td><td>文件读写、系统调用</td></tr>
+        <tr><td><code>/var/log/nginx/access.log</code></td><td>Nginx 访问日志</td><td>Web 攻击痕迹</td></tr>
+        <tr><td><code>/var/log/mysql/error.log</code></td><td>MySQL 错误日志</td><td>SQL 爆破、UDF 提权</td></tr>
+        <tr><td><code>~/.bash_history</code></td><td>各用户命令历史</td><td>攻击者执行过的命令</td></tr>
+        <tr><td><code>/var/log/journal/</code></td><td>systemd-journald 持久化目录</td><td>统一查询入口（journalctl）</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🔍 二进制日志查看命令</div>
+    <table class="doc-table">
+      <thead><tr><th>命令</th><th>用途</th><th>对应文件</th></tr></thead>
+      <tbody>
+        <tr><td><code>last</code></td><td>查看登录历史</td><td>/var/log/wtmp</td></tr>
+        <tr><td><code>lastb</code></td><td>查看登录失败历史</td><td>/var/log/btmp</td></tr>
+        <tr><td><code>lastlog</code></td><td>每个用户最后登录</td><td>/var/log/lastlog</td></tr>
+        <tr><td><code>w</code> / <code>who</code></td><td>当前登录用户</td><td>/var/run/utmp</td></tr>
+        <tr><td><code>journalctl</code></td><td>查看 journald 日志</td><td>/var/log/journal/</td></tr>
+        <tr><td><code>dmesg</code></td><td>查看内核环形缓冲</td><td>/proc/kmsg</td></tr>
+      </tbody>
+    </table>
+    <div class="note">💡 攻击者常清理 <code>~/.bash_history</code> 或 <code>/var/log/wtmp</code>，可用 <code>debugfs</code> 读原始磁盘或对比备份恢复。</div>
+  </div>
+
+  <!-- ==================== SSH 攻击排查 ==================== -->
+  <div class="section" id="linuxlog-ssh">
+    <h2>🔐 SSH 攻击排查 <span class="cmd">auth.log / secure</span></h2>
+    <div class="desc">SSH 是 Linux 最常见的远程入侵入口。重点排查：爆破源 IP、成功登录的异常 IP/时间、首次登录的用户、密钥登录的可疑 key。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔐 统计爆破失败的源 IP Top 20</div>
+        <pre>grep <span class="str">"Failed password"</span> /var/log/auth.log | awk <span class="str">'{print $(NF-3)}'</span> | sort | uniq -c | sort -nr | head -20</pre>
+        <div class="note">💡 字段位置因系统而异，可先 <code>grep "Failed password" auth.log | head</code> 确认 IP 在第几列。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔐 统计被爆破的目标账户 Top 20</div>
+        <pre>grep <span class="str">"Failed password"</span> /var/log/auth.log | awk <span class="str">'{print $(NF-5)}'</span> | sort | uniq -c | sort -nr | head -20</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找成功登录的记录（关注非工作时间 / 异地 IP）</div>
+        <pre>grep <span class="str">"Accepted password"</span> /var/log/auth.log
+grep <span class="str">"Accepted publickey"</span> /var/log/auth.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 提取成功登录的 IP 列表（与白名单对比）</div>
+        <pre>grep <span class="str">"Accepted"</span> /var/log/auth.log | awk <span class="str">'{print $NF}'</span> | sort -u</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找同一 IP 短时间大量失败后成功（爆破成功特征）</div>
+        <pre>awk <span class="str">'/Failed password/ {ip[$11]++} /Accepted/ {if(ip[$11]>10) print "爆破成功:", $11, $9}'</span> /var/log/auth.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找首次登录的 IP / 用户（异常账户）</div>
+        <pre>grep <span class="str">"Accepted"</span> /var/log/auth.log | awk <span class="str">'{print $9, $11}'</span> | sort -u</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找 SSH 反向隧道（攻击者常用 -R 端口转发）</div>
+        <pre>grep <span class="str">"remote forward"</span> /var/log/auth.log
+ps aux | grep -E <span class="str">"ssh.*-R|ssh.*-L"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找异常的 authorized_keys（攻击者植入 SSH 公钥）</div>
+        <pre>find / -name authorized_keys -exec ls -l {} \; 2>/dev/null
+find / -name authorized_keys -exec cat {} \; 2>/dev/null</pre>
+        <div class="note">💡 检查修改时间：<code>find / -name authorized_keys -newermt <span class="str">"7 days ago"</span></code></div>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找 Invalid user 登录（用户名枚举爆破）</div>
+        <pre>grep <span class="str">"Invalid user"</span> /var/log/auth.log | awk <span class="str">'{print $8, $10}'</span> | sort | uniq -c | sort -nr</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找会话断开记录（异常登出 / 强制 kill）</div>
+        <pre>grep -E <span class="str">"Disconnected|Connection closed|session closed"</span> /var/log/auth.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 通过 last / lastb 速查登录历史</div>
+        <pre>last -i | head -30         # 最近 30 次登录（含 IP）
+last -i root | head -20    # root 用户登录历史
+lastb | head -30            # 登录失败历史（需 root）
+last -f /var/log/wtmp.1    # 查看上一轮 wtmp</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔐 查找非默认 SSH 端口的可疑连接</div>
+        <pre>journalctl -u sshd --since <span class="str">"24 hours ago"</span>
+ss -tnp | grep -E <span class="str">"ssh|:22"</span></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== sudo / 提权排查 ==================== -->
+  <div class="section" id="linuxlog-sudo">
+    <h2>⬆️ sudo / su 提权排查 <span class="cmd">auth.log</span></h2>
+    <div class="desc">攻击者拿到低权限 shell 后，常尝试 sudo 爆破或 su 切换 root。重点排查：sudo 失败、sudo 成功、su 切换、新增 sudo 权限。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">⬆️ 查找 sudo 失败记录（密码爆破）</div>
+        <pre>grep -E <span class="str">"sudo.*incorrect|authentication failure.*sudo|sudo:.*NOT in sudoers"</span> /var/log/auth.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">⬆️ 查找所有成功的 sudo / su 切换</div>
+        <pre>grep -E <span class="str">"sudo.*COMMAND|su:.*root|session opened for user root"</span> /var/log/auth.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">⬆️ 列出所有 sudo 执行过的命令（异常命令排查）</div>
+        <pre>grep <span class="str">"sudo:"</span> /var/log/auth.log | grep COMMAND | awk <span class="str">'{for(i=1;i&lt;=NF;i++) if($i=="COMMAND") {for(j=i+1;j&lt;=NF;j++) printf $j" "; print ""}}'</span> | sort | uniq -c | sort -nr</pre>
+      </div>
+      <div class="example">
+        <div class="title">⬆️ 检查 /etc/sudoers 与 drop-in 配置（是否被植入提权项）</div>
+        <pre>cat /etc/sudoers | grep -v <span class="str">"^#"</span> | grep -v <span class="str">"^$"</span>
+ls -la /etc/sudoers.d/
+cat /etc/sudoers.d/*</pre>
+        <div class="note">💡 重点看 NOPASSWD 项：<code>grep -r NOPASSWD /etc/sudoers /etc/sudoers.d/</code></div>
+      </div>
+      <div class="example">
+        <div class="title">⬆️ 查找被攻击者修改的 sudoers 文件</div>
+        <pre>ls -la /etc/sudoers /etc/sudoers.d/    # 看时间戳
+stat /etc/sudoers                    # 看精确修改时间
+find /etc/sudoers.d/ -mtime -30      # 30 天内修改的</pre>
+      </div>
+      <div class="example">
+        <div class="title">⬆️ 查找 su 切换 root 的记录</div>
+        <pre>grep -E <span class="str">"su:.*root|su\[.*\+ .* root"</span> /var/log/auth.log</pre>
+      </div>
+      <div class="example">
+        <div class="title">⬆️ 查找 SUID 二进制被新增（提权后门）</div>
+        <pre>find / -perm -4000 -type f 2>/dev/null
+# 对比基线（如先备份 find / -perm -4000 &gt; /root/suid_baseline.txt）
+diff &lt;(sort /root/suid_baseline.txt) &lt;(find / -perm -4000 -type f 2&gt;/dev/null | sort)</pre>
+      </div>
+      <div class="example">
+        <div class="title">⬆️ 查找 capabilities 异常（攻击者常给 bash 加 cap_setuid）</div>
+        <pre>getcap -r / 2>/dev/null</pre>
+        <div class="note">💡 重点看 <code>cap_setuid</code> / <code>cap_dac_override</code> 加到了哪些非系统二进制上。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 用户登录历史 ==================== -->
+  <div class="section" id="linuxlog-user">
+    <h2>👥 用户登录历史 <span class="cmd">wtmp / lastlog</span></h2>
+    <div class="desc">通过 last / lastlog / w 分析登录历史，找出异常账户、异常时间、异常 IP。重点关注：新创建账户、未授权的 root 登录、长时间在线会话。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">👥 查看最近 50 次登录（含 IP 和时长）</div>
+        <pre>last -i -n 50</pre>
+      </div>
+      <div class="example">
+        <div class="title">👥 查看 root 用户的登录历史</div>
+        <pre>last -i root</pre>
+      </div>
+      <div class="example">
+        <div class="title">👥 查看登录失败历史（爆破特征）</div>
+        <pre>lastb -i | head -50</pre>
+        <div class="note">💡 lastb 需要 root 权限。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 查看当前在线用户（异常会话）</div>
+        <pre>w
+who -a</pre>
+      </div>
+      <div class="example">
+        <div class="title">👥 每个用户最后一次登录时间</div>
+        <pre>lastlog | grep -v <span class="str">"Never"</span></pre>
+        <div class="note">💡 重点看新账户的首次登录、长期未登录账户突然登录。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 检查新增账户（UID=0 的可疑账户）</div>
+        <pre>awk -F: <span class="str">'$3==0 {print}'</span> /etc/passwd
+grep -v <span class="str">"/\(nologin\|false\)$"</span> /etc/passwd</pre>
+        <div class="note">💡 UID=0 的账户都应是 root，多了就是后门账户。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 检查 /etc/passwd 最近修改时间（添加后门用户）</div>
+        <pre>stat /etc/passwd /etc/shadow /etc/group
+ls -la /etc/passwd- /etc/shadow-     # 备份文件</pre>
+      </div>
+      <div class="example">
+        <div class="title">👥 查找可登录账户（有 shell 的账户）</div>
+        <pre>grep -E <span class="str">"/(bash|sh|zsh)$"</span> /etc/passwd</pre>
+      </div>
+      <div class="example">
+        <div class="title">👥 查看历史 wtmp 文件（攻击者可能截断当前 wtmp）</div>
+        <pre>ls -la /var/log/wtmp*
+last -f /var/log/wtmp.1 -i | head -30</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 定时任务排查 ==================== -->
+  <div class="section" id="linuxlog-cron">
+    <h2>⏰ 定时任务排查 <span class="cmd">cron / crontab</span></h2>
+    <div class="desc">cron 是攻击者最常用的持久化手段之一。需要排查：系统级 crontab、用户级 crontab、cron.d 目录、anacron、systemd timer。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">⏰ 列出所有用户的 crontab</div>
+        <pre>for user in $(cut -f1 -d: /etc/passwd); do
+    crontab -u $user -l 2&gt;/dev/null &amp;&amp; echo <span class="str">"== $user =="</span>
+done</pre>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 检查系统级 cron 配置文件</div>
+        <pre>cat /etc/crontab
+ls -la /etc/cron.d/ /etc/cron.hourly/ /etc/cron.daily/ /etc/cron.weekly/ /etc/cron.monthly/</pre>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 列出 cron.d 下所有任务（攻击者常藏在这里）</div>
+        <pre>cat /etc/cron.d/*
+grep -r . /etc/cron.d/</pre>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 查找最近 30 天内修改的 cron 文件</div>
+        <pre>find /etc/cron* /var/spool/cron -mtime -30 -type f -exec ls -la {} \; 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 查看 cron 日志（执行了什么）</div>
+        <pre>grep CRON /var/log/syslog
+grep CRON /var/log/cron
+journalctl -u cron --since <span class="str">"24 hours ago"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 查看 root 的 crontab（重点排查）</div>
+        <pre>crontab -l -u root</pre>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 检查 anacron（不定期触发的任务）</div>
+        <pre>cat /etc/anacrontab
+ls -la /var/spool/anacron/</pre>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 检查 systemd timer（现代系统的定时任务替代品）</div>
+        <pre>systemctl list-timers --all
+find /etc/systemd/system -name <span class="str">"*.timer"</span> -exec cat {} \;</pre>
+        <div class="note">💡 攻击者越来越喜欢用 systemd timer 隐藏任务，因为它不在传统 cron 路径里。</div>
+      </div>
+      <div class="example">
+        <div class="title">⏰ 检查 at 一次性任务</div>
+        <pre>atq
+ls -la /var/spool/at/</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 命令历史排查 ==================== -->
+  <div class="section" id="linuxlog-history">
+    <h2>📜 命令历史排查 <span class="cmd">.bash_history</span></h2>
+    <div class="desc">攻击者执行过的命令常留在 ~/.bash_history 中（除非他主动清理）。重点搜索可疑关键字：wget/curl 下载、nc 反弹、chmod 4755、useradd 等。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">📜 查看所有用户的 bash_history</div>
+        <pre>find /home /root /var/lib -name .bash_history -exec ls -la {} \; 2>/dev/null
+find /home /root -name .bash_history -exec sh -c <span class="str">'echo "== $1 =="; cat "$1"'</span> _ {} \;</pre>
+      </div>
+      <div class="example">
+        <div class="title">📜 搜索下载行为（wget / curl）</div>
+        <pre>find / -name .bash_history -exec grep -H -E <span class="str">"wget|curl"</span> {} \; 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📜 搜索反弹 shell 关键字</div>
+        <pre>find / -name .bash_history -exec grep -H -E <span class="str">"bash -i|nc |ncat|/dev/tcp|mkfifo|socat|0.0.0.0"</span> {} \; 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📜 搜索提权相关命令</div>
+        <pre>find / -name .bash_history -exec grep -H -E <span class="str">"chmod 4755|chmod u\+s|useradd|usermod|passwd|sudo"</span> {} \; 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📜 搜索文件修改行为（修改 passwd / shadow）</div>
+        <pre>find / -name .bash_history -exec grep -H -E <span class="str">"/etc/passwd|/etc/shadow|/etc/sudoers"</span> {} \; 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📜 搜索可疑脚本执行</div>
+        <pre>find / -name .bash_history -exec grep -H -E <span class="str">"sh -c|bash -c|\.sh|python|perl|ruby"</span> {} \; 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📜 搜索日志清理行为（攻击者反取证）</div>
+        <pre>find / -name .bash_history -exec grep -H -E <span class="str">"rm .*log|truncate.*log|&gt;.*log|shred|history -c|unset HISTFILE"</span> {} \; 2>/dev/null</pre>
+        <div class="warn">⚠️ 若 .bash_history 异常短或为空，但用户最近确实登录过，可能是攻击者清空了它。</div>
+      </div>
+      <div class="example">
+        <div class="title">📜 查看非交互式 shell 历史（很多攻击者不知道 /dev/shm）</div>
+        <pre>ls -la /dev/shm/ /tmp/.*history 2>/dev/null
+cat /dev/shm/.* 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📜 检查 HISTFILE 是否被改写</div>
+        <pre>grep -r HISTFILE /etc/profile /etc/bash.bashrc /etc/profile.d/ ~/
+env | grep -i hist</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 网络连接排查 ==================== -->
+  <div class="section" id="linuxlog-network">
+    <h2>🌐 网络连接排查 <span class="cmd">netstat / ss / lsof</span></h2>
+    <div class="desc">排查异常外连、隐藏后门、反弹 shell。重点关注：非业务端口、未知进程的网络连接、.raw socket（抓包后门）、LISTEN 但不在已知服务列表的端口。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🌐 查看所有监听端口与对应进程</div>
+        <pre>ss -tunlp
+netstat -tunlp</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查看所有已建立的连接（关注外连 IP）</div>
+        <pre>ss -tnp state established
+netstat -anp | grep ESTABLISHED</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 排查反弹 shell（看哪个进程连出去了）</div>
+        <pre>ss -tnp | grep -v 127.0.0.1 | grep ESTAB
+lsof -i -P -n | grep ESTABLISHED</pre>
+        <div class="note">💡 重点：bash / sh / python / nc / ncat / socat / perl 进程出现在 ESTABLISHED 中，几乎可断定是反弹 shell。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查找异常监听端口（非 22/80/443）</div>
+        <pre>ss -tlnp | awk <span class="str">'NR&gt;1 {print $4}'</span> | awk -F: <span class="str">'{print $NF}'</span> | sort -un</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查找使用 raw socket 的进程（嗅探后门）</div>
+        <pre>lsof -i | grep -i raw
+ss -aw      # 看 raw socket</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查找网络命名空间（隐藏容器）</div>
+        <pre>ip netns list
+ls -la /var/run/netns/</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查看防火墙规则（是否被改放端口）</div>
+        <pre>iptables -L -n -v
+iptables -t nat -L -n -v
+nft list ruleset</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查看 ARP 表 / 路由表（中间人攻击排查）</div>
+        <pre>arp -an
+ip neigh
+ip route
+route -n</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查看 DNS 配置（被改 DNS 用于劫持）</div>
+        <pre>cat /etc/resolv.conf
+cat /etc/hosts</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 排查网卡混杂模式（嗅探器特征）</div>
+        <pre>ip link | grep -i promisc
+ifconfig | grep -i promisc</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 文件篡改排查 ==================== -->
+  <div class="section" id="linuxlog-file">
+    <h2>📂 文件篡改排查 <span class="cmd">stat / find / md5sum</span></h2>
+    <div class="desc">排查 webshell、SUID 后门、被替换的系统命令、异常隐藏文件。重点排查：/tmp、/var/www、/etc、SUID/SGID 文件、最近修改的系统二进制。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">📂 查找 7 天内修改过的文件（重点排查）</div>
+        <pre>find / -mtime -7 -type f 2>/dev/null | grep -v -E <span class="str">"/(proc|sys|run|tmp)"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 查找 SUID / SGID 文件（提权后门）</div>
+        <pre>find / -perm -4000 -type f 2>/dev/null
+find / -perm -2000 -type f 2>/dev/null
+find / -perm -6000 -type f 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 查找所有用户可写的目录（可被利用提权）</div>
+        <pre>find / -type d -perm -0002 2>/dev/null | grep -v -E <span class="str">"/(tmp|proc|sys)"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 查找隐藏文件 / 文件夹（点开头）</div>
+        <pre>find / -name <span class="str">".*"</span> -type f 2>/dev/null | grep -v -E <span class="str">"/(proc|sys)"</span>
+find / -name <span class="str">"..*"</span> -type f 2>/dev/null    # 双点开头更可疑</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 查找 webshell（按内容）</div>
+        <pre>find /var/www -name <span class="str">"*.php"</span> -exec grep -l -E <span class="str">"eval\(|assert\(|base64_decode\(|system\(|passthru\(|shell_exec\(|preg_replace.*e[\"']"</span> {} \;</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 查找近期上传的 PHP / JSP 文件</div>
+        <pre>find /var/www -name <span class="str">"*.php"</span> -mtime -30 2>/dev/null
+find / -name <span class="str">"*.jsp"</span> -o -name <span class="str">"*.jspx"</span> 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 校验关键系统文件（对比哈希基线）</div>
+        <pre># Debian/Ubuntu 自带 md5 校验
+dpkg --verify
+dpkg -V | grep -v <span class="str">"^\?\?\?\?\?\?\?\?\?."</span>
+
+# RPM 系
+rpm -Va | grep -E <span class="str">"5..T|missing"</span>
+
+# 手动对比
+md5sum /bin/ls /bin/ps /bin/netstat /usr/bin/ssh /usr/bin/wget &gt; now.md5</pre>
+        <div class="warn">⚠️ 攻击者常用 LD_PRELOAD / 替换二进制的方式隐藏进程，必要时用静态编译版本（如 busybox）。</div>
+      </div>
+      <div class="example">
+        <div class="title">📂 排查 LD_PRELOAD 后门</div>
+        <pre>cat /etc/ld.so.preload
+env | grep -i LD_PRELOAD
+grep -r LD_PRELOAD /etc/profile /etc/profile.d/ /etc/bash.bashrc ~ 2>/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 排查 PAM 后门（替换 pam_unix.so）</div>
+        <pre>ls -la /lib/x86_64-linux-gnu/security/pam_unix.so
+ls -la /lib64/security/pam_unix.so
+rpm -V pam 2&gt;/dev/null || dpkg -V libpam-modules 2&gt;/dev/null</pre>
+        <div class="note">💡 PAM 后门可记录所有用户密码，要重点检查 <code>pam_unix.so</code> 的修改时间和哈希。</div>
+      </div>
+      <div class="example">
+        <div class="title">📂 检查 /tmp、/dev/shm 下可执行文件（常见隐藏位置）</div>
+        <pre>find /tmp /dev/shm /var/tmp -type f -executable 2>/dev/null
+ls -la /tmp/.* 2&gt;/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 检查 /etc/passwd 是否被植入后门账户</div>
+        <pre>stat /etc/passwd /etc/shadow
+awk -F: <span class="str">'$3==0'</span> /etc/passwd    # 多个 UID=0 账户
+awk -F: <span class="str">'$3&gt;=1000 &amp;&amp; $7 !~ /nologin|false/'</span> /etc/passwd</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 后门与持久化 ==================== -->
+  <div class="section" id="linuxlog-persistence">
+    <h2>🚪 后门与持久化排查 <span class="cmd">Persistence</span></h2>
+    <div class="desc">攻击者拿到 root 后会植入多种持久化机制确保重启不丢。需要全面排查 systemd、init.d、rc.local、profile、SSH key、内核模块等所有自启位置。</div>
+
+    <div class="sub-h3">📌 持久化位置速查</div>
+    <table class="doc-table">
+      <thead><tr><th>位置</th><th>类型</th><th>排查命令</th></tr></thead>
+      <tbody>
+        <tr><td>/etc/systemd/system/</td><td>systemd 服务</td><td><code>systemctl list-unit-files --state=enabled</code></td></tr>
+        <tr><td>/etc/init.d/ /etc/rc*.d/</td><td>SysV init 脚本</td><td><code>ls /etc/rc*.d/</code></td></tr>
+        <tr><td>/etc/rc.local /etc/rc.d/rc.local</td><td>开机脚本</td><td><code>cat /etc/rc.local</code></td></tr>
+        <tr><td>/etc/profile /etc/profile.d/</td><td>全局 shell 启动</td><td><code>cat /etc/profile.d/*.sh</code></td></tr>
+        <tr><td>~/.bashrc / ~/.bash_profile</td><td>用户级 shell 启动</td><td><code>cat ~/.bashrc ~/.bash_profile</code></td></tr>
+        <tr><td>/etc/cron.* /var/spool/cron/</td><td>定时任务</td><td>见 cron 排查节</td></tr>
+        <tr><td>~/.ssh/authorized_keys</td><td>SSH 公钥后门</td><td><code>cat ~/.ssh/authorized_keys</code></td></tr>
+        <tr><td>/etc/ld.so.preload</td><td>动态库劫持</td><td><code>cat /etc/ld.so.preload</code></td></tr>
+        <tr><td>/lib/modules/&lt;kernel&gt;/</td><td>内核模块后门（rootkit）</td><td><code>lsmod</code></td></tr>
+        <tr><td>/etc/hosts /etc/resolv.conf</td><td>域名劫持</td><td><code>cat /etc/hosts</code></td></tr>
+        <tr><td>/etc/update-motd.d/</td><td>MOTD 后门</td><td><code>ls /etc/update-motd.d/</code></td></tr>
+        <tr><td>~/.config/autostart/</td><td>桌面自启</td><td><code>ls ~/.config/autostart/</code></td></tr>
+        <tr><td>xinetd /etc/xinetd.conf</td><td>xinetd 服务</td><td><code>cat /etc/xinetd.conf</code></td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🚪 实战排查例子</div>
+    <div class="examples">
+      <div class="example">
+        <div class="title">🚪 列出所有启用的 systemd 服务（异常自启）</div>
+        <pre>systemctl list-unit-files --state=enabled
+systemctl list-units --type=service --state=running</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 检查 /etc/rc.local（老式开机自启）</div>
+        <pre>cat /etc/rc.local 2&gt;/dev/null
+cat /etc/rc.d/rc.local 2&gt;/dev/null
+ls -la /etc/rc.local /etc/rc.d/rc.local 2&gt;/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 检查全局 / 用户 profile（脚本注入）</div>
+        <pre>cat /etc/profile
+ls /etc/profile.d/ &amp;&amp; cat /etc/profile.d/*.sh
+cat /etc/bash.bashrc
+cat ~/.bashrc ~/.bash_profile ~/.profile</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 检查 SSH 公钥后门（所有用户）</div>
+        <pre>find / -name authorized_keys -exec sh -c <span class="str">'echo "== $1 =="; cat "$1"'</span> _ {} \; 2&gt;/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 排查内核模块后门（rootkit）</div>
+        <pre>lsmod
+cat /proc/modules
+find /lib/modules -name <span class="str">"*.ko"</span> -newermt <span class="str">"30 days ago"</span></pre>
+        <div class="note">💡 对比 <code>lsmod</code> 与 <code>/proc/modules</code>，若不一致说明 lsmod 被替换。</div>
+      </div>
+      <div class="example">
+        <div class="title">🚪 排查 xinetd / inetd 后门</div>
+        <pre>cat /etc/xinetd.conf 2&gt;/dev/null
+ls /etc/xinetd.d/ 2&gt;/dev/null &amp;&amp; cat /etc/xinetd.d/*
+cat /etc/inetd.conf 2&gt;/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 排查 MOTD 后门（登录时执行）</div>
+        <pre>ls -la /etc/update-motd.d/ 2&gt;/dev/null
+cat /etc/update-motd.d/* 2&gt;/dev/null
+cat /etc/motd 2&gt;/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 排查 LD_PRELOAD / ld.so.preload（库劫持）</div>
+        <pre>cat /etc/ld.so.preload 2&gt;/dev/null
+env | grep LD_PRELOAD
+grep -r LD_PRELOAD /etc/profile* /etc/bash* ~ 2&gt;/dev/null</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 排查 SUID 后门（攻击者植入的）</div>
+        <pre>find / -perm -4000 -type f -exec ls -la {} \; 2&gt;/dev/null
+# 异常 SUID 二进制（不在标准列表里）
+find / -perm -4000 -type f 2&gt;/dev/null | grep -v -E <span class="str">"/(bin|sbin|usr/bin|usr/sbin|usr/libexec)/"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 排查启动项中的可疑脚本</div>
+        <pre>find /etc/rc*.d /etc/init.d -mtime -30 -exec ls -la {} \;
+find /etc/systemd/system -mtime -30 -exec ls -la {} \;</pre>
+      </div>
+      <div class="example">
+        <div class="title">🚪 排查替换过的系统命令（对比哈希）</div>
+        <pre># RPM 系
+rpm -Va 2&gt;/dev/null | grep -E <span class="str">"^5|^S"</span>
+# Debian 系
+dpkg -V 2&gt;/dev/null | grep -v <span class="str">"^\?\?\?\?\?\?\?\?\?[ ]"</span>
+# 手动
+for cmd in ls ps netstat lsof ss find; do
+    path=$(which $cmd)
+    echo <span class="str">"$path: $(md5sum $path | awk '{print $1}')"</span>
+done</pre>
+      </div>
+    </div>
+
+    <div class="sub-h3">🛠️ 推荐取证工具</div>
+    <table class="doc-table">
+      <thead><tr><th>工具</th><th>用途</th><th>典型用法</th></tr></thead>
+      <tbody>
+        <tr><td>chkrootkit</td><td>rootkit 扫描</td><td><code>chkrootkit</code></td></tr>
+        <tr><td>rkhunter</td><td>rootkit / 后门扫描</td><td><code>rkhunter --check</code></td></tr>
+        <tr><td>lynis</td><td>系统安全审计</td><td><code>lynis audit system</code></td></tr>
+        <tr><td>linux-malware-detect (LMD)</td><td>恶意软件扫描</td><td><code>maldet --scan-all /</code></td></tr>
+        <tr><td>volatility</td><td>内存取证（liME 采集）</td><td><code>vol.py -f mem.dump linux.pslist</code></td></tr>
+        <tr><td>autossh / rkhunter diff</td><td>对比基线</td><td>对比 /etc、/bin 哈希基线</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footnote">
+    ⚡ Linux 应急响应黄金法则：<strong>先做镜像，再操作</strong> · 用 <code>dd if=/dev/sda of=disk.img</code> 或 FTK Imager 完整备份；分析时用副本；<code>mount -o ro,loop,nosuid,nodev,noexec</code> 挂载只读副本。
+  </div>
+
+  </div><!-- /category: Linux 系统日志分析 -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>

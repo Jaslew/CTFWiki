@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · RSA 密码学</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>公钥加密 · CTF 攻击模型</small></h1>
+
+  <!-- ============ 模块：RSA 密码学 ============ -->
+  <div class="category" id="cat-rsa">
+    <div class="category-title">🔐 RSA 密码学 <span class="cat-sub">公钥加密 · CTF 攻击模型</span></div>
+
+  <!-- ==================== 基础与公式 ==================== -->
+  <div class="section" id="rsa-base">
+    <h2>📐 基础与公式 <span class="cmd">RSA Fundamentals</span></h2>
+    <div class="desc">RSA 是基于大整数分解难题的公钥密码体制。CTF 中绝大多数题目考察的不是数学破解而是<strong>参数选取不当</strong>导致的攻击模型。先掌握标准流程与符号约定。</div>
+
+    <div class="sub-h3">🔑 密钥生成与加解密公式</div>
+    <table class="doc-table">
+      <thead><tr><th>步骤</th><th>公式</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>选素数</td><td>p, q（大素数）</td><td>通常 512 / 1024 bit</td></tr>
+        <tr><td>计算模数</td><td>n = p · q</td><td>公开，n 的 bit 数即 RSA 位数</td></tr>
+        <tr><td>欧拉函数</td><td>φ(n) = (p−1)(q−1)</td><td>也可用 Carmichael λ(n) = lcm(p−1, q−1)</td></tr>
+        <tr><td>选公钥指数</td><td>1 &lt; e &lt; φ(n)，gcd(e, φ(n)) = 1</td><td>常取 65537 (0x10001)，也见 3 / 17</td></tr>
+        <tr><td>算私钥</td><td>d ≡ e⁻¹ mod φ(n)</td><td>即 e·d ≡ 1 mod φ(n)</td></tr>
+        <tr><td>加密</td><td>c ≡ m^e mod n</td><td>m &lt; n</td></tr>
+        <tr><td>解密</td><td>m ≡ c^d mod n</td><td>私钥运算</td></tr>
+        <tr><td>签名</td><td>s ≡ H(m)^d mod n</td><td>验签：s^e ≡ H(m) mod n</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🛠️ CRT 加速与 dp/dq</div>
+    <div class="desc">实际工程中私钥运算用中国剩余定理加速，会预计算 dp、dq、qinv：</div>
+    <pre>dp = d mod (p − 1)
+dq = d mod (q − 1)
+qinv = q⁻¹ mod p
+
+# 解密流程：
+m1 = c^dp mod p
+m2 = c^dq mod q
+h  = qinv · (m1 − m2) mod p
+m  = m2 + h · q</pre>
+    <div class="note">💡 <strong>openssl</strong> 解析私钥可看到 dp/dq 字段：<code>openssl rsa -in priv.pem -text -noout</code>。CTF 中 dp/dq 泄露直接导致 d 可恢复（见 dp/dq 泄露一节）。</div>
+
+    <div class="sub-h3">📦 常见参数组合与对应攻击</div>
+    <table class="doc-table">
+      <thead><tr><th>已知参数</th><th>攻击模型</th><th>对应章节</th></tr></thead>
+      <tbody>
+        <tr><td>n 可分解（小 / factordb 有）</td><td>直接分解 → φ → d</td><td>模数分解</td></tr>
+        <tr><td>两组 (n₁, e₁, c₁) / (n₂, e₂, c₂)，n₁ = n₂</td><td>共模攻击</td><td>共模攻击</td></tr>
+        <tr><td>多组 n 之间共享 p 或 q</td><td>gcd 两两求因子</td><td>共享因子</td></tr>
+        <tr><td>e = 3 且 m 小 / 多组 c</td><td>低指数 / Hastad 广播</td><td>小指数 / 广义</td></tr>
+        <tr><td>d 较小（d &lt; n^0.292）</td><td>Wiener / Boneh-Durfee</td><td>Wiener / Boneh-Durfee</td></tr>
+        <tr><td>已知 dp 或 dq</td><td>dp 泄露 → 分解 n</td><td>dp / dq 泄露</td></tr>
+        <tr><td>已知 p 高位 / 低位</td><td>Coppersmith 小根</td><td>部分泄露</td></tr>
+        <tr><td>多组 c 同 e 同 m（不同 n）</td><td>Hastad 广播攻击</td><td>CRT 与多组数据</td></tr>
+        <tr><td>多组 c 同 e 同 n 同 m + 线性关系</td><td>Franklin-Reiter</td><td>CRT 与多组数据</td></tr>
+        <tr><td>n = p² 或 p^r</td><td>幂模分解</td><td>部分泄露</td></tr>
+        <tr><td>e = 2（Rabin）</td><td>Rabin 解密（4 解）</td><td>其它场景</td></tr>
+        <tr><td>同 n 多组 (e_i, c_i)，e_i 互素</td><td>共模扩展</td><td>共模攻击</td></tr>
+        <tr><td>已知 d（直接给）</td><td>直接 pow(c, d, n)</td><td>基础</td></tr>
+        <tr><td>已知 p, q（直接给）</td><td>φ=(p−1)(q−1)，d=pow(e,−1,φ)</td><td>基础</td></tr>
+        <tr><td>已知 φ(n)</td><td>解方程 n = p·q + (p−1)(q−1) = 2pq − p − q + 1</td><td>基础</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">🐍 Python 通用解题模板（gmpy2 + pycryptodome）</div>
+    <pre>pip install gmpy2 pycryptodome
+
+import gmpy2
+from Crypto.Util.number import long_to_bytes, inverse
+
+# 已知 n, e, c, p（或可分解 n 得到 p）
+def rsa_decrypt_basic(n, e, c, p):
+    q = n // p
+    assert p * q == n
+    phi = (p - 1) * (q - 1)
+    d = inverse(e, phi)
+    m = pow(c, d, n)
+    return long_to_bytes(m)
+
+# CRT 加速（已知 p, q, dp, dq）
+def rsa_decrypt_crt(p, q, dp, dq, c):
+    m1 = pow(c, dp, p)
+    m2 = pow(c, dq, q)
+    qinv = inverse(q, p)
+    h = (qinv * (m1 - m2)) % p
+    m = m2 + h * q
+    return long_to_bytes(m)
+
+# 已知 d 直接解
+def rsa_decrypt_d(n, d, c):
+    return long_to_bytes(pow(c, d, n))
+
+# 已知 φ(n) 反推 p, q
+def recover_pq_from_phi(n, phi):
+    # n = pq, phi = (p-1)(q-1) = n - p - q + 1
+    # → p + q = n - phi + 1, p·q = n
+    # → p, q 是 x² − (p+q)x + n = 0 的两根
+    s = n - phi + 1
+    disc = s * s - 4 * n
+    if disc &lt; 0:
+        return None
+    r = gmpy2.isqrt(disc)
+    if r * r != disc:
+        return None
+    p = (s + r) // 2
+    q = (s - r) // 2
+    if p * q == n:
+        return p, q
+    return None</pre>
+    <div class="note">💡 <code>long_to_bytes</code> 把整数转字节，CTF 里多数 flag 是 ASCII。<code>gmpy2.invert</code> 比 <code>pycryptodome</code> 的 <code>inverse</code> 更快。</div>
+    <div class="warn">⚠️ 解出 m 后如果 <code>long_to_bytes</code> 是乱码，可能加了 padding（PKCS#1 v1.5 / OAEP），或者 m 是 hex/int 形式的 flag 需 <code>hex(m)</code> 看。</div>
+  </div>
+
+  <!-- ==================== 模数分解 ==================== -->
+  <div class="section" id="rsa-decompose">
+    <h2>🔨 模数分解 <span class="cmd">n = p · q</span></h2>
+    <div class="desc">最常见的 CTF 入门题：n 不够大、或来自已知题库。先用工具尝试分解，能分解就直接拿 p, q 算 d。</div>
+
+    <div class="sub-h3">① 在线 factordb（首选）</div>
+    <pre># 浏览器打开：
+https://factordb.com/index.php?query=&lt;把 n 贴这里&gt;
+
+# 命令行（Python 库）
+pip install factordb-python
+python -c "from factordb.factordb import FactorDB; f=FactorDB(n); f.connect(); print(f.get_factor_list())"</pre>
+    <div class="note">💡 factordb 收录了大量 CTF / 教学题的 n，几秒就返回 p, q。优先尝试。</div>
+
+    <div class="sub-h3">② yafu（本地分解，n ≤ 200 bit 较快）</div>
+    <pre>:: Windows / Linux 通用
+yafu-x64.exe
+&gt; factor(n)</pre>
+    <div class="note">💡 200 bit 内几秒；300+ bit 慢得多；&gt; 512 bit 基本不可行。</div>
+
+    <div class="sub-h3">③ SageMath（更强的数学库）</div>
+    <pre>sage: n = ...
+sage: factor(n)
+# 或限定方法：
+sage: ecm.factor(n)        # 椭圆曲线法，适合 30~65 位素因子
+sage: qsieve(n)            # 二次筛，适合 100 位以内合数</pre>
+
+    <div class="sub-h3">④ Fermat 分解（p, q 接近时奇效）</div>
+    <div class="desc">当 p, q 大小接近，即 |p − q| 较小时，可枚举 a 从 √n 起递增，使 a² − n = b²。</div>
+    <pre>import gmpy2
+
+def fermat_factor(n, max_iter=1000000):
+    a = gmpy2.isqrt(n)
+    if a * a == n:
+        return a, a
+    a += 1
+    for _ in range(max_iter):
+        b2 = a * a - n
+        b = gmpy2.isqrt(b2)
+        if b * b == b2:
+            return int(a - b), int(a + b)
+        a += 1
+    return None
+
+p, q = fermat_factor(n)
+phi = (p - 1) * (q - 1)
+d = gmpy2.invert(e, phi)
+m = pow(c, d, n)
+print(bytes.fromhex(hex(m)[2:]))</pre>
+    <div class="warn">⚠️ 仅当 p, q 接近时有效。题目提示"p, q 生成时只差几个 bit"通常就是这种。</div>
+
+    <div class="sub-h3">⑤ Williams p+1 分解（p−1 平滑失败时试 p+1）</div>
+    <pre># 在 sage 中：
+sage: from sage.libs.pari.all import pari
+sage: pari(n).factor(limit=0)
+# 或调用 ecm / pollardpm1：
+sage: ecm.factor(n)</pre>
+    <div class="note">💡 若 Pollard p−1 失败但题目明显偏向"特殊平滑"，可试 p+1（Williams）或 ECM。</div>
+
+    <div class="sub-h3">⑥ Pollard p−1（p−1 平滑时）</div>
+    <pre>from math import gcd
+
+def pollard_pm1(n, B=2**20):
+    a = 2
+    for j in range(2, B):
+        a = pow(a, j, n)
+        d = gcd(a - 1, n)
+        if 1 &lt; d &lt; n:
+            return d
+    return None
+
+p = pollard_pm1(n)
+q = n // p</pre>
+    <div class="note">💡 当 p − 1 的所有素因子都不超过 B 时返回 p。CTF 题里如果出题者故意把 p − 1 设成小素数乘积（B-smooth），就是这种。</div>
+  </div>
+
+  <!-- ==================== 共模攻击 ==================== -->
+  <div class="section" id="rsa-common">
+    <h2>🤝 共模攻击 <span class="cmd">Common Modulus</span></h2>
+    <div class="desc">同一明文 m、同一 n、两个不同 e（且 gcd(e₁, e₂)=1），给出两组 c₁=m^e₁ mod n、c₂=m^e₂ mod n。可用扩展欧几里得恢复 m。</div>
+
+    <div class="sub-h3">📐 原理</div>
+    <pre># 找 s1, s2 使 s1·e1 + s2·e2 = 1（裴蜀定理，因 gcd(e1, e2) = 1）
+# 则：c1^s1 · c2^s2 = m^(s1·e1 + s2·e2) = m^1 = m  mod n
+# 注意 s2 通常为负数，需用 c2 的逆元：c2^(-1) mod n</pre>
+
+    <div class="sub-h3">🐍 攻击脚本</div>
+    <pre>import gmpy2
+from Crypto.Util.number import long_to_bytes
+
+def common_modulus(n, e1, c1, e2, c2):
+    g, s1, s2 = gmpy2.gcdext(e1, e2)   # s1*e1 + s2*e2 = 1
+    assert g == 1
+    # 若 s2 &lt; 0，需取 c2 的逆
+    if s2 &lt; 0:
+        c2_inv = gmpy2.invert(c2, n)
+        m = (pow(c1, s1, n) * pow(c2_inv, -s2, n)) % n
+    else:
+        m = (pow(c1, s1, n) * pow(c2, s2, n)) % n
+    return long_to_bytes(m)
+
+n  = ...
+e1 = ...
+c1 = ...
+e2 = ...
+c2 = ...
+print(common_modulus(n, e1, c1, e2, c2))</pre>
+
+    <div class="warn">⚠️ 必须满足 gcd(e₁, e₂) = 1。若 gcd = g &gt; 1，需先做 g 次根（见"e 互素但有公因子"场景）。</div>
+
+    <div class="sub-h3">🧪 同 n 多组 e_i 的扩展</div>
+    <div class="desc">给出 k 组 (eᵢ, cᵢ) 同 n 同 m，且任意两两 gcd(eᵢ, eⱼ)=1，可任取 gcd=1 的两组按上面解。也可用任意 k 组做广义扩展欧几里得。</div>
+    <pre># 多组数据，遍历找一对互素的
+from math import gcd
+for i in range(len(es)):
+    for j in range(i + 1, len(es)):
+        if gcd(es[i], es[j]) == 1:
+            print(common_modulus(n, es[i], cs[i], es[j], cs[j]))
+            exit()</pre>
+  </div>
+
+  <!-- ==================== 小指数 / 广义 ==================== -->
+  <div class="section" id="rsa-lowexp">
+    <h2>🪶 小指数攻击 <span class="cmd">Low Public Exponent</span></h2>
+    <div class="desc">当 e 很小（典型 e=3）且明文 m 也较小时，c = m^e &lt; n，直接对 c 开 e 次方即可还原 m，无需任何模运算。</div>
+
+    <div class="sub-h3">① 直接开方（c &lt; n）</div>
+    <pre>import gmpy2
+from Crypto.Util.number import long_to_bytes
+
+m = gmpy2.iroot(c, e)[0]   # c = m^e 且 m^e &lt; n
+print(long_to_bytes(int(m)))</pre>
+
+    <div class="sub-h3">② m^e 略大于 n（有 k 倍 n）</div>
+    <div class="desc">c = m^e − k·n（k 很小），枚举 k 让 c + k·n 开 e 次方为整数。</div>
+    <pre>import gmpy2
+
+def low_exp_brute(c, e, n, max_k=1&lt;&lt;24):
+    for k in range(max_k):
+        m, ok = gmpy2.iroot(c + k * n, e)
+        if ok:
+            return int(m)
+    return None</pre>
+
+    <div class="sub-h3">③ Hastad 广播攻击（多组同 e 同 m，不同 n）</div>
+    <div class="desc">给出 k 组 (nᵢ, cᵢ)，同一明文 m，e=k（且 k ≤ 组数）。用 CRT 把 cᵢ 合成 M = m^e mod N，再开 e 次方。</div>
+    <pre>from Crypto.Util.number import long_to_bytes
+import gmpy2
+
+def crt(rs, ms):
+    M = 0
+    Mod = 1
+    for r, m in zip(rs, ms):
+        g, p, q = gmpy2.gcdext(Mod, m)
+        if (r - M) % g != 0:
+            return None
+        lcm = Mod // g * m
+        M = (M + Mod * ((r - M) // g) * p) % lcm
+        Mod = lcm
+    return M % Mod
+
+def hastad_broadcast(ns, cs, e):
+    M = crt(cs, ns)            # M = m^e mod N1·N2·...·Nk
+    m, ok = gmpy2.iroot(M, e)
+    assert ok
+    return long_to_bytes(int(m))
+
+ns = [n1, n2, n3, ...]
+cs = [c1, c2, c3, ...]
+e  = 3   # 组数至少等于 e
+print(hastad_broadcast(ns, cs, e))</pre>
+    <div class="note">💡 经典 CTF：e=3 + 3 组 (nᵢ, cᵢ) 同明文 → 直接 Hastad。要求 m^e &lt; min(nᵢ)·…·nₖ 才能整除还原。</div>
+
+    <div class="sub-h3">④ Hastad 变种（线性填充）</div>
+    <div class="desc">若 cᵢ = (aᵢ·m + bᵢ)^e mod nᵢ（带已知线性填充），用 Coppersmith 解多项式方程组（Sage 实现）。这是"广义 Hastad"。</div>
+    <pre># Sage
+ns = [n1, n2, n3]
+cs = [c1, c2, c3]
+a  = [a1, a2, a3]
+b  = [b1, b2, b3]
+e  = 3
+
+# 构造 CRT 等价的多项式
+PR.&lt;x&gt; = PolynomialRing(ZZ)
+polys = []
+for i in range(len(ns)):
+    f = a[i] * x + b[i]
+    g = f^e - cs[i]
+    polys.append(g.change_ring(Zmod(ns[i])))
+T = crt([f.constant_coefficient() for f in polys], ns)  # 简化形式见专项脚本
+# 实际需用 small_roots()，参考 Sage 文档</pre>
+    <div class="warn">⚠️ 这种填充场景用 Sage 的 <code>small_roots</code> 才稳，Python 实现复杂。CTF 常用工具：<code>rsatool</code>、<code>RSA CTF Toolkit</code>。</div>
+  </div>
+
+  <!-- ==================== Wiener / Boneh-Durfee ==================== -->
+  <div class="section" id="rsa-wiener">
+    <h2>📶 Wiener / Boneh-Durfee <span class="cmd">Low Private Exponent</span></h2>
+    <div class="desc">当 d 较小时（d &lt; n^0.25），e/n 的连分数展开会很快收敛到 k/d，从而恢复 d。Boneh-Durfee 把界推到 d &lt; n^0.292。</div>
+
+    <div class="sub-h3">① Wiener 经典连分数攻击</div>
+    <pre># pip install owiener  （已封装的实现）
+from owiener import attack
+d = attack(e, n)
+if d:
+    from Crypto.Util.number import long_to_bytes
+    print(long_to_bytes(pow(c, d, n)))
+
+# 或手写连分数版（对 e/n 展开连分数，逐个收敛项 k/d 验证）：
+def wiener(e, n):
+    # 1) 求 e/n 的连分数系数
+    cf = []
+    a, b = e, n
+    while b:
+        cf.append(a // b)
+        a, b = b, a - (a // b) * b
+    # 2) 递推收敛项 num/den（注意初始化：num: 0,1 / den: 1,0）
+    from gmpy2 import isqrt, is_square
+    k0, k1 = 0, 1
+    d0, d1 = 1, 0
+    for q in cf:
+        k0, k1 = k1, q * k1 + k0
+        d0, d1 = d1, q * d1 + d0
+        k, d = k1, d1
+        if k == 0 or d == 0:
+            continue
+        if (e * d - 1) % k != 0:
+            continue
+        phi = (e * d - 1) // k
+        # n = pq, phi = (p-1)(q-1) = n - p - q + 1
+        s = n - phi + 1
+        disc = s * s - 4 * n
+        if disc >= 0 and is_square(disc):
+            r = isqrt(disc)
+            p = (s + r) // 2
+            q_ = (s - r) // 2
+            if p * q_ == n:
+                return d
+    return None</pre>
+    <div class="warn">⚠️ <strong>手写版坑点</strong>：连分数收敛项的分子/分母递推必须正确初始化（num 从 0,1 起，den 从 1,0 起），且要先验证 <code>(e·d−1) % k == 0</code> 再算 φ，否则会漏解或误报。实测错误的初始化写法在 d≈2^40、n≈2^255 的标准 Wiener 场景下直接失效。比赛时优先用 <code>owiener</code> 库。</div>
+    <div class="note">💡 适用条件 d &lt; (1/3)·n^0.25，且 p、q 大小平衡（q &lt; p &lt; 2q）。出题者把 d 选成 32 bit 左右就是这种。</div>
+
+    <div class="sub-h3">② Boneh-Durfee（d &lt; n^0.292）</div>
+    <div class="desc">Wiener 失败但 d 仍较小时，用 LLL 格归约可以做到 d &lt; n^0.292。</div>
+    <pre># 需要 SageMath
+# 复用 GitHub 上的现成实现：
+# https://github.com/mimoo/RSA-and-LLL-attacks
+
+# 用法（sage 脚本）：
+sage: load("boneh_durfee.sage")
+sage: d = hack_RSA(e, n)
+sage: m = pow(c, d, n)
+sage: bytes.fromhex(hex(m)[2:])</pre>
+    <div class="warn">⚠️ Boneh-Durfee 实现较复杂，CTF 通常直接拿现成脚本。务必先尝试 Wiener，失败再上 BD。</div>
+
+    <div class="sub-h3">③ 识别"低 d"题</div>
+    <ul>
+      <li>e 异常大（e 与 n 同数量级）→ d 很小（因 e·d ≡ 1 mod φ(n)）</li>
+      <li>题目直接给 e 远大于常见 65537，且 n 是 1024 / 2048 bit</li>
+      <li>提示 "Smooth d" / "small private exponent"</li>
+    </ul>
+  </div>
+
+  <!-- ==================== dp / dq 泄露 ==================== -->
+  <div class="section" id="rsa-dp">
+    <h2>🔓 dp / dq 泄露 <span class="cmd">dp = d mod (p−1)</span></h2>
+    <div class="desc">CTF 经典题型：给出 n, e, c, dp（或 dq），不直接给 d 但能反推。</div>
+
+    <div class="sub-h3">📐 dp 泄露推导</div>
+    <pre># 已知：n, e, dp = d mod (p-1), c
+# 因为 e·d ≡ 1 mod φ(n) ⇒ e·d = 1 + k·(p−1)(q−1)
+# 对 dp：e·dp ≡ e·d ≡ 1 mod (p−1)
+# 即：e·dp − 1 = k·(p−1)，k ∈ [1, e)
+# 枚举 k（最多 e 次，e=65537 也很快）：
+#   (e·dp − 1) % k == 0 ⇒ p = (e·dp − 1) / k + 1
+#   验证：n % p == 0
+
+for k in range(1, e):
+    if (e * dp - 1) % k == 0:
+        p = (e * dp - 1) // k + 1
+        if n % p == 0:
+            q = n // p
+            break</pre>
+
+    <div class="sub-h3">🐍 完整脚本</div>
+    <pre>import gmpy2
+from Crypto.Util.number import long_to_bytes
+
+def recover_from_dp(n, e, dp, c):
+    for k in range(1, e):
+        if (e * dp - 1) % k != 0:
+            continue
+        p = (e * dp - 1) // k + 1
+        if n % p == 0:
+            q = n // p
+            phi = (p - 1) * (q - 1)
+            d = gmpy2.invert(e, phi)
+            return long_to_bytes(pow(c, d, n))
+    return None
+
+n  = ...
+e  = 65537
+dp = ...
+c  = ...
+print(recover_from_dp(n, e, dp, c))</pre>
+
+    <div class="sub-h3">🔁 dq 泄露同理</div>
+    <pre>for k in range(1, e):
+    if (e * dq - 1) % k == 0:
+        q = (e * dq - 1) // k + 1
+        if n % q == 0:
+            p = n // q
+            break</pre>
+
+    <div class="sub-h3">🎁 同时给 dp + dq + qinv + p（CRT 完整私钥）</div>
+    <pre># 直接 CRT 解密，无需 d
+def rsa_crt_decrypt(c, p, q, dp, dq, qinv):
+    m1 = pow(c, dp, p)
+    m2 = pow(c, dq, q)
+    h = (qinv * (m1 - m2)) % p
+    return m2 + h * q
+
+m = rsa_crt_decrypt(c, p, q, dp, dq, qinv)
+from Crypto.Util.number import long_to_bytes
+print(long_to_bytes(m))</pre>
+    <div class="note">💡 这种"全 CRT 参数泄露"是送分题，直接套公式即可。</div>
+  </div>
+
+  <!-- ==================== 共享因子 ==================== -->
+  <div class="section" id="rsa-share">
+    <h2>🔗 共享因子 <span class="cmd">Shared Prime Factor</span></h2>
+    <div class="desc">题目给出多组 (nᵢ, eᵢ, cᵢ)，其中两个 n 共享同一个 p（出题者偷懒复用）。两两 gcd 即可分解。</div>
+
+    <div class="sub-h3">🐍 两两 gcd 分解</div>
+    <pre>from math import gcd
+from Crypto.Util.number import long_to_bytes, inverse
+
+ns = [n1, n2, n3, ...]   # 多组 n
+cs = [c1, c2, c3, ...]
+es = [e1, e2, e3, ...]
+
+for i in range(len(ns)):
+    for j in range(i + 1, len(ns)):
+        g = gcd(ns[i], ns[j])
+        if g != 1 and g != ns[i] and g != ns[j]:
+            # g 就是共享的 p
+            p_i, q_i = g, ns[i] // g
+            p_j, q_j = g, ns[j] // g
+            # 用第 i 组解密
+            d_i = inverse(es[i], (p_i - 1) * (q_i - 1))
+            print(long_to_bytes(pow(cs[i], d_i, ns[i])))
+            # 用第 j 组解密
+            d_j = inverse(es[j], (p_j - 1) * (q_j - 1))
+            print(long_to_bytes(pow(cs[j], d_j, ns[j])))</pre>
+
+    <div class="sub-h3">🎯 经典出题模式：q 复用（第二次忘重新生成 q）</div>
+    <div class="desc">典型出题脚本：先加密 flag，再<strong>重新生成 p 但复用 q</strong> 加密一段已知明文：</div>
+    <pre>flag = open("flag", "rb").read()
+p = getPrime(1024)
+q = getPrime(1024)
+n = p * q
+c = pow(bytes_to_long(flag), e, n)      # 第一组：n1 = p1·q
+
+p = getPrime(1024)                      # p 重新生成，q 没动！
+n = p * q                               # 第二组：n2 = p2·q
+c = pow(bytes_to_long("1"*32), e, n)   # 明文已知，密文本身没意义</pre>
+    <div class="note">💡 <strong>识别特征</strong>：给两组 (c, e, n)，第二组明文已知或无意义 —— 出题者真正目的是让你 <code>gcd(n1, n2) = q</code> 分解 n1，解密第一组拿 flag。第二组 c 不需要解。</div>
+    <pre>from math import gcd
+from Crypto.Util.number import long_to_bytes, inverse
+
+q = gcd(n1, n2)                 # 共享的 q
+p1 = n1 // q                    # 分解第一组
+d1 = inverse(e, (p1 - 1) * (q - 1))
+print(long_to_bytes(pow(c1, d1, n1)))   # flag 在第一组</pre>
+
+    <div class="sub-h3">🧪 模数库批量 GCD（产品攻击 Product Attack）</div>
+    <div class="desc">出题者可能生成几千个 n 让你两两比，O(n²) 太慢。用"Batch GCD"算法 O(n log n) 找出共享因子。</div>
+    <pre># 方式一: pip install batch-gcd（若搜不到包, 用方式二）
+from batch_gcd import batch_gcd
+
+# 方式二: 直接用 gist 上的经典 batch_gcd 实现(产品树/余数树, O(n log^2 n))
+# https://gist.github.com/cr/1037206
+
+# ns 是几千个模数
+factors = batch_gcd(ns)
+for i, f in enumerate(factors):
+    if f != 1:
+        # ns[i] 与某个其它 n 共享 f
+        p = f
+        q = ns[i] // p
+        print(f"[{i}] p = {p}, q = {q}")</pre>
+    <div class="note">💡 经典论文 "Mining your Ps and Qs" 指出真实世界 RSA 设备常常因随机数源弱而共享 p。CTF 也会模仿。</div>
+  </div>
+
+  <!-- ==================== 部分泄露 ==================== -->
+  <div class="section" id="rsa-partial">
+    <h2>🧩 部分泄露 <span class="cmd">Coppersmith / Partial Key</span></h2>
+    <div class="desc">已知 p 的高位或低位，但不知道全部 bit。Coppersmith 小根方法可在 p 未知部分较小（约 n^0.5 / 2 bit）时还原。</div>
+
+    <div class="sub-h3">① 已知 p 高位（high bits）</div>
+    <div class="desc">已知 p 的前 k bit（k &gt; n_bits/4），用 Sage 的 <code>small_roots</code> 找 p。</div>
+    <pre># Sage
+p_high = ...           # 已知 p 的高位部分（已左对齐）
+n = ...
+e = ...
+c = ...
+
+PR.&lt;x&gt; = PolynomialRing(Zmod(n))
+# p = p_high + x，x 是未知低位，根 &lt; n^(1/4)
+f = x + p_high
+# 等价：f = p_high + x，求 f 的根使 (p_high + x) | n
+# 标准写法：
+f = x + p_high
+roots = f.small_roots(X=2^(n.bit_length() // 4), beta=0.5)
+if roots:
+    p = int(p_high + roots[0])
+    assert n % p == 0
+    q = n // p
+    d = inverse_mod(e, (p-1)*(q-1))
+    m = pow(c, d, n)
+    print(bytes.fromhex(hex(m)[2:]))</pre>
+    <div class="warn">⚠️ <strong>X 的上界</strong> 取决于未知位数：若 p 未知 b bit，需 b &lt; n.bit_length() // 4 才可解。CTF 一般给一半以上高位。</div>
+
+    <div class="sub-h3">② 已知 p 低位（low bits）</div>
+    <pre># Sage
+p_low = ...           # 已知 p 的低位部分
+n = ...
+PR.&lt;x&gt; = PolynomialRing(Zmod(n))
+# p = x * 2^k + p_low，其中 x 是未知高位
+k = p_low.bit_length()
+f = x * 2^k + p_low
+# 这里需用 higher-zeros 形式，更稳的是：
+p_low = p_low % (2^k)
+f = (x &lt;&lt; k) + p_low - 0   # 多项式形式
+# 标准 Coppersmith 调用：
+ff = x * 2^k + p_low
+roots = ff.small_roots(X=2^(n.bit_length() // 2 - k), beta=0.5)</pre>
+    <div class="note">💡 直接套现成 Sage 模板即可，详见 GitHub 上的 <code>rsa-coppersmith</code> 脚本。</div>
+
+    <div class="sub-h3">③ n = p² 形式（Rabin-like）</div>
+    <div class="desc">若 n 是平方数（出题者偷懒），直接 iroot 取平方根得到 p。</div>
+    <pre>import gmpy2
+p, ok = gmpy2.iroot(n, 2)
+assert ok
+# 此时 φ(n) = p(p-1)
+phi = p * (p - 1)
+d = gmpy2.invert(e, phi)
+m = pow(c, d, n)</pre>
+
+    <div class="sub-h3">④ n = p^r（r &gt; 2）</div>
+    <pre># Sage：
+sage: r = 5  # 假设已知 r
+sage: p = n.nth_root(r)        # Sage Integer 的 nth_root 方法
+sage: phi = p^(r-1) * (p - 1)
+sage: d = inverse_mod(e, phi)
+sage: m = pow(c, d, n)</pre>
+
+    <div class="sub-h3">⑤ 已知 d 的部分位（partial d exposure）</div>
+    <div class="desc">已知 d 的低位或高位，且 e 较小（如 65537）。Boneh-Durfee 扩展可恢复全部 d。</div>
+    <pre># Sage 标准脚本 partial_key.sage（GitHub 有现成）
+# 已知 d_low（低位 k bit）
+# 构造多项式 x·2^k + d_low，用 small_roots 求解高位</pre>
+
+    <div class="sub-h3">⑥ 已知明文 m 高位（部分明文）</div>
+    <pre># 已知 m 的高位 m_high，e 小（如 3），求低位
+# Sage:
+PR.&lt;x&gt; = PolynomialRing(Zmod(n))
+f = (m_high + x)^e - c
+roots = f.small_roots(X=2^unknown_bits, beta=1)
+# roots[0] 即 m 的未知低位</pre>
+    <div class="note">💡 经典题：题目给你"flag = CTF{???????}"已知前缀，让你求后缀，就是这种。</div>
+  </div>
+
+  <!-- ==================== CRT 与多组数据 ==================== -->
+  <div class="section" id="rsa-crt">
+    <h2>📦 CRT 与多组数据 <span class="cmd">Broadcast / Related Message</span></h2>
+    <div class="desc">多组密文场景：相同 m 不同 n（广播）、相同 m 相同 n 但线性相关（Franklin-Reiter）。</div>
+
+    <div class="sub-h3">① Hastad 广播（已在小指数章节展开，这里回顾）</div>
+    <pre>def hastad(ns, cs, e):
+    # CRT 求 M = m^e mod (n1·n2·...·nk)
+    M = 0
+    N = 1
+    for ni in ns: N *= ni
+    for ni, ci in zip(ns, cs):
+        Ni = N // ni
+        M = (M + ci * pow(Ni, -1, ni) * Ni) % N
+    m, ok = gmpy2.iroot(M, e)
+    assert ok
+    return m</pre>
+
+    <div class="sub-h3">② Franklin-Reiter 相关消息攻击</div>
+    <div class="desc">同一 n、同一 e，明文 m₁ 与 m₂ 线性相关：m₂ = a·m₁ + b（a, b 已知）。给出 c₁、c₂ 可恢复 m₁。</div>
+    <pre># Sage
+def franklin_reiter(n, e, c1, c2, a, b):
+    PR.&lt;x&gt; = PolynomialRing(Zmod(n))
+    f1 = x^e - c1
+    f2 = (a*x + b)^e - c2
+    # 求 gcd(f1, f2)，根即 m1
+    g = f1.gcd(f2)
+    # 取常数项取负就是 m1
+    m1 = -g.monic().constant_coefficient()
+    return int(m1)
+
+m1 = franklin_reiter(n, 3, c1, c2, a=1, b=padding)
+print(bytes.fromhex(hex(m1)[2:]))</pre>
+    <div class="note">💡 经典场景：题目对 m 加了已知 padding 后再加密两次。<code>m2 = m + padding</code>，<code>a=1</code>。</div>
+
+    <div class="sub-h3">③ 公模 + 相关消息组合（Bain 推广）</div>
+    <div class="desc">若给出多组线性相关消息的密文（≥ e 组），可联立解线性方程组。</div>
+    <pre># e=3 + 3 组 (c1, c2, c3) 且 m_i = a_i·m + b_i
+# 直接构造多项式组，用 resultant 或 Coppersmith 解
+# Sage 标准脚本： rsa-related-message-attack</pre>
+
+    <div class="sub-h3">④ 不同 n + 不同 e + 同明文（Coppersmith + Hastad 混合）</div>
+    <div class="desc">若 e 互素但 n 不同，且 m^e &lt; N（N 为某组 n），可构造：</div>
+    <pre># 取两组 (n1, e1, c1), (n2, e2, c2)，gcd(e1, e2)=1
+# 扩展欧几里得：s1·e1 + s2·e2 = 1
+# m = c1^s1 · c2^s2 mod (n1·n2)（前提 m &lt; min(n1, n2)）
+# 注意这种"跨 n 共模"只在 m &lt; min(n1, n2) 时成立，否则不成立</pre>
+    <div class="warn">⚠️ 跨 n 共模<strong>不是标准 RSA 攻击</strong>，仅在 m 很小时等价于 Hastad。CTF 一般走 Hastad 而非这种。</div>
+  </div>
+
+  <!-- ==================== 其它场景 ==================== -->
+  <div class="section" id="rsa-misc">
+    <h2>🧪 其它场景 <span class="cmd">Rabin / e=2 / etc</span></h2>
+
+    <div class="sub-h3">① Rabin 密码（e=2）</div>
+    <div class="desc">e=2 时无法直接 inverse，需在模 p 与模 q 下各开平方，CRT 合成 4 个候选解，挑可读 ASCII。</div>
+    <pre>def rabin_decrypt(c, p, q):
+    n = p * q
+    # 模 p 开方（p ≡ 3 mod 4 时直接）
+    assert p % 4 == 3 and q % 4 == 3
+    mp = pow(c, (p + 1) // 4, p)
+    mq = pow(c, (q + 1) // 4, q)
+    # CRT 4 解
+    from Crypto.Util.number import inverse
+    yp = inverse(p, q)
+    yq = inverse(q, p)
+    r1 = (yp * p * mq + yq * q * mp) % n
+    r2 = n - r1
+    r3 = (yp * p * mq - yq * q * mp) % n
+    r4 = n - r3
+    return [r1, r2, r3, r4]
+
+for m in rabin_decrypt(c, p, q):
+    try:
+        s = bytes.fromhex(hex(m)[2:])
+        if b'flag' in s or b'CTF' in s:
+            print(s)
+    except:
+        pass</pre>
+    <div class="note">💡 要求 p ≡ q ≡ 3 mod 4，否则需 Tonelli-Shanks 算法开模平方根。</div>
+
+    <div class="sub-h3">② 给定 φ(n) 直接求 p, q</div>
+    <pre># n = pq, φ = (p-1)(q-1) = n - p - q + 1
+# → p + q = n - φ + 1, p·q = n
+# 解 x² − (p+q)x + n = 0
+import gmpy2
+s = n - phi + 1
+disc = s * s - 4 * n
+r = gmpy2.isqrt(disc)
+assert r * r == disc
+p = (s + r) // 2
+q = (s - r) // 2</pre>
+
+    <div class="sub-h3">③ 给 n1, n2 互素但 n1·n2 不是题目 n（出题者玩花活）</div>
+    <div class="desc">若给出 e1, e2 但其中一组无对应 n（或 n 由两组拼接而成），多见于"RSA + LCG"等组合题。</div>
+    <div class="note">💡 这种需要先看题目逻辑还原 n 或 m，没有固定模板。</div>
+
+    <div class="sub-h3">④ n 与 e 给定但 c 是大整数且 long_to_bytes 乱码</div>
+    <div class="desc">可能 flag 加了 OAEP / PKCS#1 v1.5 padding，或 m 经过额外编码（base64 / hex / 异或）。</div>
+    <pre>from Crypto.Util.number import long_to_bytes
+m = pow(c, d, n)
+raw = long_to_bytes(m)
+# 1. 看是否能直接 print
+print(raw)
+# 2. 尝试 hex
+print(hex(m))
+# 3. 尝试 base64
+import base64
+print(base64.b64decode(raw))
+# 4. 检查 PKCS#1 v1.5: 0x00 0x02 PS 0x00 M
+if raw[0:2] == b'\x00\x02':
+    idx = raw.find(b'\x00', 2)
+    if idx &gt; 0:
+        print(raw[idx+1:])
+# 5. OAEP 需用 hashlib / padding 模块还原</pre>
+
+    <div class="sub-h3">⑤ e 与 φ(n) 不互素（gcd(e, φ) &gt; 1）</div>
+    <div class="desc">不能直接 invert。需先开 e/gcd 次方，再解 RSA。</div>
+    <pre>import gmpy2
+g = gmpy2.gcd(e, phi)
+# 先求 d' 让 e/g · d' ≡ 1 mod φ
+d_prime = gmpy2.invert(e // g, phi)
+# 解出 mg = m^g
+mg = pow(c, d_prime, n)
+# 再对 mg 开 g 次方
+m, ok = gmpy2.iroot(mg, g)
+assert ok
+print(long_to_bytes(int(m)))</pre>
+    <div class="warn">⚠️ <strong>重要限制</strong>：上面"整数域直接开方"仅在 <code>m^g &lt; n</code> 时成立。当 m^g &gt; n 时，mg 只是 m^g mod n 的残数，直接 iroot 会失败（实测 m=123456789、e=6、n≈10^8 时即失效）。一般情况需在 mod p / mod q 下用 AMM（Adleman-Manders-Miller）算法开 g 次方根，再 CRT 合成；g 个根中挑选可读 ASCII 的那个。</div>
+
+    <div class="sub-h3">⑥ 已知 (n, e, d) 直接解密（送分题）</div>
+    <pre>from Crypto.Util.number import long_to_bytes
+m = pow(c, d, n)
+print(long_to_bytes(m))</pre>
+
+    <div class="sub-h3">⑦ 已知 (p, q, e, c)（送分题）</div>
+    <pre>from Crypto.Util.number import long_to_bytes, inverse
+phi = (p - 1) * (q - 1)
+d = inverse(e, phi)
+print(long_to_bytes(pow(c, d, p * q)))</pre>
+
+    <div class="sub-h3">⑧ n, e, c 已知但 c == n 或 c &gt; n（异常）</div>
+    <div class="desc">通常是出题者故意构造 c mod n = m 的特例，或 c 是其他模数下的产物。需读题。</div>
+
+    <div class="sub-h3">⑨ Python pickle / 序列化结构里嵌 RSA 参数</div>
+    <div class="desc">题目用 pickle.dump((n, e, c, d), f) 给出二进制文件。用 pickle.load 直接读，按字段处理。</div>
+    <pre>import pickle
+with open('data.pkl', 'rb') as f:
+    n, e, c, d = pickle.load(f)
+from Crypto.Util.number import long_to_bytes
+print(long_to_bytes(pow(c, d, n)))</pre>
+
+    <div class="sub-h3">⑩ Padding Oracle / 选择密文攻击</div>
+    <div class="desc">若题目给了一个"解密 oracle"（可提交任意 c 返回是否 padding 正确），可逐步还原明文。需 PKCS#1 v1.5。</div>
+    <pre># 经典 Bleichenbacher 攻击，需多次交互
+# CTF 中通常给出交互接口（如 nc 1.2.3.4 1234）
+# 用 pwntools 写脚本逐字节逼近 m
+# 工具：https://github.com/ubellrs/PKCS-1-oracle-attack</pre>
+
+    <div class="sub-h3">⑪ rsa 证书 / 公钥文件解析</div>
+    <pre># 从 PEM 文件提取 n, e
+openssl rsa -pubin -in pubkey.pem -text -noout
+
+# Python：
+from Crypto.PublicKey import RSA
+key = RSA.import_key(open('pubkey.pem').read())
+n = key.n
+e = key.e
+
+# 从私钥提取完整 CRT 参数
+key = RSA.import_key(open('privkey.pem').read())
+n, e, d, p, q, dp, dq, qinv = key.n, key.e, key.d, key.p, key.q, key.dp, key.dq, key.qinv</pre>
+
+    <div class="sub-h3">🎯 RSA 攻击决策树</div>
+    <ul>
+      <li><strong>n 能分解</strong>（factordb / yafu / fermat / p−1）→ 直接拿 p, q 算 d</li>
+      <li><strong>多组 n</strong> → 两两 gcd 找共享因子</li>
+      <li><strong>同 n 多 e</strong> 且 gcd(e_i, e_j)=1 → 共模攻击</li>
+      <li><strong>同 e 多 n 同 m</strong> 且 e ≤ 组数 → Hastad 广播</li>
+      <li><strong>e=3 + 单组 c</strong> → 直接开方 / k·n 枚举</li>
+      <li><strong>e 很大</strong> → Wiener / Boneh-Durfee（d 小）</li>
+      <li><strong>给 dp / dq</strong> → 枚举 k 求 p</li>
+      <li><strong>给 p 高位 / 低位</strong> → Coppersmith small_roots</li>
+      <li><strong>给 φ(n)</strong> → 二次方程求 p, q</li>
+      <li><strong>给 d</strong> → 直接解密（送分）</li>
+      <li><strong>给 p, q</strong> → 直接解密（送分）</li>
+      <li><strong>m₂ = a·m₁ + b 两密文</strong> → Franklin-Reiter</li>
+      <li><strong>e=2</strong> → Rabin 解密（4 解）</li>
+      <li><strong>gcd(e, φ) &gt; 1</strong> → 先开方再解</li>
+    </ul>
+    <div class="note">💡 决策树按"已知什么"自上而下判断。99% 的 CTF RSA 题落在以上 14 类中。</div>
+  </div>
+
+  </div><!-- /category: RSA -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>

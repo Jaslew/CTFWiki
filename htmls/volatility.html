@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CTF Wiki · Volatility 内存取证</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="module-page">
+<div class="container module-page">
+  <h1 class="module-h1">🛡️ CTF Wiki <small>Volatility 2.6 · 进程 · 凭证</small></h1>
+
+  <!-- ============ 模块六：Volatility 内存取证 ============ -->
+  <div class="category" id="cat-vol">
+    <div class="category-title">🧠 Volatility 内存取证 <span class="cat-sub">Volatility 2.6 · 进程 · 凭证 · 恶意代码</span></div>
+    <div class="desc">Volatility 2.6 是经典的内存取证框架（Python 2 编写），支持 Windows / Linux / macOS 内存镜像分析。Windows 环境下推荐使用 <code>vol.exe</code>（无需 Python 环境），命令格式：<code>vol.exe -f &lt;镜像&gt; --profile=&lt;profile&gt; &lt;插件&gt;</code>。本模块覆盖 CTF 取证与应急响应的常见场景，所有示例均采用 Windows cmd 命令风格（findstr 替代 grep）。</div>
+
+  <!-- ==================== Volatility 2.6 基础 ==================== -->
+  <div class="section" id="vol-base">
+    <h2>🧰 Volatility 2.6 基础 <span class="cmd">Usage</span></h2>
+    <div class="desc">使用前需先识别镜像的 profile（操作系统与版本），后续所有插件都基于此 profile 运行。</div>
+
+    <div class="sub-h3">⚙️ 通用参数</div>
+    <table>
+      <tr><td class="param">-f &lt;file&gt;</td><td class="pdesc">指定内存镜像文件路径</td></tr>
+      <tr><td class="param">--profile=&lt;p&gt;</td><td class="pdesc">指定 profile（如 Win7SP1x64）</td></tr>
+      <tr><td class="param">-l</td><td class="pdesc">live 模式，直接对运行中的系统分析（需 DTMF 配置）</td></tr>
+      <tr><td class="param">--output=&lt;fmt&gt;</td><td class="pdesc">输出格式（text/csv/html/sqlite）</td></tr>
+      <tr><td class="param">--output-file=&lt;f&gt;</td><td class="pdesc">输出到文件</td></tr>
+      <tr><td class="param">-k &lt;kdbg&gt;</td><td class="pdesc">手动指定 KDBG 虚拟地址（kdbgscan 结果不准时用，调试用）</td></tr>
+      <tr><td class="param">-v</td><td class="pdesc">verbose 详细输出</td></tr>
+      <tr><td class="param">-p &lt;pid&gt;</td><td class="pdesc">针对指定 PID 操作</td></tr>
+      <tr><td class="param">--plugins=&lt;dir&gt;</td><td class="pdesc">加载额外插件目录</td></tr>
+    </table>
+
+    <div class="sub-h3">🔍 imagecopy —— 统一镜像格式</div>
+    <div class="desc">把不同工具抓的原始格式（VMware .vmem、VirtualBox .elf、raw dump）转换为标准 raw 格式，便于后续分析。</div>
+<pre>vol.exe -f memory.elf imagecopy -O memory.raw
+vol.exe -f memory.vmem imagecopy -O memory.raw</pre>
+
+    <div class="sub-h3">🔍 kdbgscan / imageinfo —— 识别 profile</div>
+    <div class="desc">自动扫描 KDBG 结构，推荐合适的 profile。建议两个插件都跑一遍交叉验证。</div>
+<pre>vol.exe -f memory.raw kdbgscan
+vol.exe -f memory.raw imageinfo</pre>
+    <div class="note">💡 imageinfo 输出会列出多个 Suggested Profile，从上到下试。Win10/Win11 多版本需用 Volatility 3 才能正确识别。</div>
+
+    <div class="sub-h3">🔍 列出所有可用插件</div>
+<pre>vol.exe --info | findstr <span class="str">"plugins."</span>
+vol.exe -f memory.raw --profile=Win7SP1x64 -h</pre>
+
+    <div class="sub-h3">📋 常见 Profile 速查</div>
+    <table class="doc-table">
+      <thead><tr><th>Profile</th><th>对应系统</th></tr></thead>
+      <tbody>
+        <tr><td>WinXPSP2x86 / WinXPSP3x86</td><td>Windows XP SP2/SP3 32 位</td></tr>
+        <tr><td>Win2003SP0x86 / Win2003SP1x86 / Win2003SP2x86</td><td>Windows Server 2003</td></tr>
+        <tr><td>VistaSP0x64 / VistaSP1x64 / VistaSP2x64</td><td>Windows Vista</td></tr>
+        <tr><td>Win7SP0x86 / Win7SP0x64 / Win7SP1x64</td><td>Windows 7</td></tr>
+        <tr><td>Win2008R2SP0x64 / Win2008R2SP1x64</td><td>Windows Server 2008 R2</td></tr>
+        <tr><td>Win8SP0x86 / Win8SP0x64 / Win8SP1x86 / Win8SP1x64</td><td>Windows 8 / 8.1</td></tr>
+        <tr><td>Win10x86 / Win10x64</td><td>Windows 10（部分版本支持）</td></tr>
+        <tr><td>Linux / Ubuntu / CentOS 等需先 dwarfdump 自建 profile</td><td>Linux 各发行版</td></tr>
+      </tbody>
+    </table>
+    <div class="warn">⚠️ Win10 1709 之后的镜像 Volatility 2.6 可能不识别，需用 Volatility 3（Python 3 重写版）。</div>
+
+    <div class="sub-h3">💡 Windows cmd 环境使用说明</div>
+    <div class="desc">Volatility 2.6 在 Windows 下推荐使用 <code>vol.exe</code>（standalone 版，无需 Python 环境）。本模块所有示例均按 Windows cmd 习惯编写，与 Linux 版的主要差异如下：</div>
+    <table class="doc-table">
+      <thead><tr><th>Linux 命令</th><th>Windows cmd 等价</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>vol.py</code></td><td><code>vol.exe</code></td><td>Windows 独立可执行版</td></tr>
+        <tr><td><code>grep "xxx"</code></td><td><code>findstr "xxx"</code></td><td>findstr 不支持 <code>-E</code>，正则用 <code>/R</code></td></tr>
+        <tr><td><code>grep -i</code>（忽略大小写）</td><td><code>findstr /I</code></td><td>大小写不敏感</td></tr>
+        <tr><td><code>grep -v</code>（反向匹配）</td><td><code>findstr /V</code></td><td>排除匹配行</td></tr>
+        <tr><td><code>grep -E "a|b"</code></td><td><code>findstr "a b"</code></td><td>空格分隔多关键字（OR）</td></tr>
+        <tr><td><code>grep -E "a|b" -v</code></td><td><code>findstr /V /C:"a" /C:"b"</code></td><td>/C 精确字符串，多个 /C 为 OR</td></tr>
+        <tr><td><code>awk '{print $3}'</code></td><td>用 for /f 解析</td><td><code>for /f "tokens=3" %i in ('vol.exe ...') do @echo %i</code></td></tr>
+        <tr><td><code>sort</code></td><td><code>sort</code></td><td>Windows 自带 sort（语法略不同）</td></tr>
+        <tr><td><code>sort -u</code></td><td>sort + 重定向去重</td><td>需脚本辅助，无原生等价</td></tr>
+        <tr><td><code>cat a b</code></td><td><code>type a b</code></td><td>type 可跟多个文件</td></tr>
+        <tr><td><code>diff a b</code></td><td><code>fc a b</code></td><td>文件比较</td></tr>
+        <tr><td><code>head -50</code></td><td>无原生等价</td><td>用 <code>more</code> 翻页或 PowerShell <code>Select-Object -First 50</code></td></tr>
+        <tr><td>路径 <code>dumps/</code></td><td>路径 <code>dumps\</code></td><td>反斜杠</td></tr>
+        <tr><td><code>strings</code></td><td>Sysinternals <code>strings.exe</code></td><td>需单独下载，加 <code>-nobanner</code></td></tr>
+      </tbody>
+    </table>
+    <div class="note">💡 推荐把 vol.exe 所在目录加入 PATH，或用绝对路径调用：<code>E:\tools\VolatilityPro\vol.exe -f memory.vmem --profile=Win7SP1x64 pslist</code></div>
+    <div class="warn">⚠️ cmd 中管道符 <code>|</code> 后的命令若是 <code>findstr</code>，参数顺序应为 <code>findstr /I "关键字"</code>，关键字含空格必须用引号包裹。</div>
+  </div>
+
+  <!-- ==================== 进程与线程 ==================== -->
+  <div class="section" id="vol-process">
+    <h2>🔄 进程与线程 <span class="cmd">Process</span></h2>
+    <div class="desc">内存取证的核心：找出可疑进程、隐藏进程、已结束进程、进程父子关系、加载的恶意 DLL。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔄 pslist —— EPROCESS 双链表枚举进程</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 pslist</pre>
+        <div class="note">💡 基于双链表遍历，会被 rootkit unlink 隐藏。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 psscan —— 池扫描找隐藏进程</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 psscan</pre>
+        <div class="note">💡 扫描池结构，能发现被 DKOM 隐藏的进程。对比 pslist 输出可揪出隐藏进程。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 pstree —— 树形显示进程父子关系</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 pstree</pre>
+        <div class="note">💡 重点看异常父进程：如 cmd.exe 的父进程不是 explorer.exe 而是 svchost.exe。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 对比 pslist 与 psscan，找出隐藏进程</div>
+        <div class="desc">在 cmd 用 <code>fc</code> 行级 diff 比较费劲，因 Volatility 输出每行字段顺序、PID 排列不同，整行对比会产生大量噪音。推荐方法一（PowerShell 按列对比）或方法二（按 PID 集合差集）。</div>
+        <div class="sub-h3">方法一：PowerShell 提取 Name 列后 Compare-Object（推荐）</div>
+        <pre>:: 1. 导出 pslist / psscan 到 txt
+vol.exe -f memory.raw --profile=Win7SP1x64 pslist  &gt; pslist.txt
+vol.exe -f memory.raw --profile=Win7SP1x64 psscan &gt; psscan.txt
+
+:: 2. 在 PowerShell 中提取第 2 列（Name 列），跳过表头与 Volatility 横幅
+#    Volatility 2.6 输出结构：第 1 行 banner，第 2 行表头，第 3 行起为数据
+#    每行格式形如：Offset(V)  Name                 PID    PPID  ...
+#    用 -split '\s+' 按连续空白拆分，[1] 即 Name 列
+Get-Content pslist.txt  | Select-Object -Skip 2 | ForEach-Object { ($_ -split '\s+')[1] } | Sort-Object &gt; pslist_names.txt
+Get-Content psscan.txt  | Select-Object -Skip 2 | ForEach-Object { ($_ -split '\s+')[1] } | Sort-Object &gt; psscan_names.txt
+
+:: 3. 集合对比
+Compare-Object (Get-Content pslist_names.txt) (Get-Content psscan_names.txt)</pre>
+        <div class="note">💡 <strong>结果解释</strong>：Compare-Object 输出三列：<code>InputObject</code>（差异内容，即进程名）、<code>SideIndicator</code>（来源）。<br>
+          <code>=&gt;</code> 表示只出现在 <strong>psscan</strong> 中（右侧参数）→ 被 rootkit 从双链表 unlink 的<strong>隐藏进程</strong>，重点排查！<br>
+          <code>&lt;=</code> 表示只出现在 <strong>pslist</strong> 中（左侧参数）→ 通常是<strong>已退出但池标记未回收</strong>的进程，或 psscan 漏扫。<br>
+          若使用 <code>Compare-Object -IncludeEqual</code> 还会显示 <code>==</code>（两者都有）。</div>
+        <div class="warn">⚠️ Name 列对比会丢失同名进程（如多个 svchost.exe）。若要精确定位，把 <code>[1]</code> 改成 <code>[2]</code>（PID 列）并去掉 Sort-Object，用 PID 唯一标识进程。</div>
+        <div class="sub-h3">方法二：PowerShell 提取 PID 列做集合差集</div>
+        <pre>:: 提取 PID 列（第 3 列，索引 [2]）
+$pslistPIDs  = Get-Content pslist.txt  | Select-Object -Skip 2 | ForEach-Object { [int]($_ -split '\s+')[2] }
+$psscanPIDs  = Get-Content psscan.txt  | Select-Object -Skip 2 | ForEach-Object { [int]($_ -split '\s+')[2] }
+
+:: psscan 有但 pslist 无 → 隐藏进程 PID
+$psscanPIDs | Where-Object { $pslistPIDs -notcontains $_ }
+
+:: 反过来：pslist 有但 psscan 无（已退出进程）
+$pslistPIDs | Where-Object { $psscanPIDs -notcontains $_ }</pre>
+        <div class="note">💡 拿到可疑 PID 后用 <code>vol.exe ... pslist -p &lt;PID&gt;</code> 或 <code>psscan -p &lt;PID&gt;</code> 进一步看完整信息，或 <code>procdump -p &lt;PID&gt; -D dumps\</code> 提取进程镜像。</div>
+        <div class="sub-h3">方法三：Volatility 内置 psscan + pslist 差异插件 psxview</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 psxview</pre>
+        <div class="note">💡 一条命令直接对比 7 种来源（pslist/psscan/thrdscan/handles/pcidr/csrss/session），右列 False 即该方法没看到该进程，多个 False 就是可疑隐藏进程。无需手动导出对比。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 psxview —— 7 种方式交叉验证进程</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 psxview</pre>
+        <div class="note">💡 用 7 种方法（pslist/psscan/thrdscan/handles/pcidr/csrss/session）交叉验证，规避单一 hook。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 dlllist —— 列出某进程加载的 DLL</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 dlllist -p 1234
+vol.exe -f memory.raw --profile=Win7SP1x64 dlllist -p 1234,5678</pre>
+        <div class="note">💡 重点看路径异常（如 system32 外的 dll）、名字可疑（如 mimi.dll）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 ldrmodules —— 检测隐藏 DLL（unlinked）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 ldrmodules -p 1234</pre>
+        <div class="note">💡 对比 InLoad/InInit/InMem 三个链表，不全为 True 的就是被隐藏的 DLL。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 handles —— 进程句柄（文件/注册表/进程）</div>
+        <pre>:: 查看进程所有句柄
+vol.exe -f memory.raw --profile=Win7SP1x64 handles -p 1234
+:: 只看文件句柄
+vol.exe -f memory.raw --profile=Win7SP1x64 handles -p 1234 -t File</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔄 cmdline —— 进程完整命令行（含参数）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 cmdline</pre>
+        <div class="note">💡 比 pslist 看到的更多，能发现 <code>cmd.exe /c certutil -decode xxx</code> 这类恶意调用。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 cmdscan —— 扫描 csrss.exe 中的命令历史</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 cmdscan</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔄 consoles —— 完整 console 输入输出历史</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 consoles</pre>
+        <div class="note">💡 能看到攻击者执行过的命令和回显，含管道/重定向。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 privs —— 进程权限令牌</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 privs -p 1234</pre>
+        <div class="note">💡 重点看 SeDebugPrivilege（可注入任意进程）、SeTcbPrivilege（act as part of OS）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 getsids —— 进程所属 SID</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 getsids -p 1234</pre>
+        <div class="note">💡 S-1-5-32-544 是 Administrators，S-1-5-18 是 SYSTEM，找 SYSTEM 进程。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 envars —— 进程环境变量</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 envars -p 1234</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔄 threads —— 进程线程（含入口地址）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 threads -p 1234</pre>
+        <div class="note">💡 入口地址不在合法模块内 → 可能被注入（thread hijacking）。</div>
+      </div>
+      <div class="warn">⚠️ 所有带 <code>-D &lt;目录&gt;</code> 的提取类插件（memdump / procdump / dlldump / dumpfiles / moddump / vaddump）都要求<strong>目录必须已存在</strong>，否则报 "is not a directory"。建议执行前先 <code>mkdir dumps 2&gt;nul</code>（cmd）或 <code>if (!(Test-Path dumps)) { mkdir dumps }</code>（PowerShell）。</div>
+      <div class="example">
+        <div class="title">🔄 memdump —— 提取整个进程内存</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 memdump -p 1234 -D dumps\</pre>
+        <div class="note">💡 提取后可用 <code>strings.exe -n 4 dumps\1234.dmp | findstr /I flag</code> 搜索 flag、密钥等。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 procdump —— 提取进程可执行文件</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 procdump -p 1234 -D dumps\</pre>
+        <div class="note">💡 提取的 .exe 可丢入 IDA/x64dbg 进一步分析。若只想按文件名提取，用 <code>dumpfiles --regex="xxx.exe" -D dumps\</code> 更方便。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔄 dlldump —— 提取单个 DLL</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 dlldump -p 1234 --base=0x7c900000 -D dumps\</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔄 扫描内存中的 PE（exe/dll）文件</div>
+        <pre>:: 2.6 核心没有 exefind/exefilescan 插件, 等价做法:
+vol.exe -f memory.raw --profile=Win7SP1x64 filescan | findstr /I /C:".exe" /C:".dll"
+vol.exe -f memory.raw --profile=Win7SP1x64 dumpfiles --regex="malware.exe" -D dumps\</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔄 malfind —— 找被注入的代码（RWX 内存段）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 malfind</pre>
+        <div class="note">💡 经典注入检测插件：扫描含 MZ 头的 RWX 段，常见于 shellcode 注入。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 网络连接 ==================== -->
+  <div class="section" id="vol-network">
+    <h2>🌐 网络连接 <span class="cmd">Network</span></h2>
+    <div class="desc">从内存中提取网络连接信息，找出 C2、反弹 shell、可疑外连。不同 Windows 版本适用插件不同。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🌐 netscan —— Win7+ 网络连接（推荐）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 netscan</pre>
+        <div class="note">💡 输出含进程、本地端口、远端 IP/端口、状态。看 ESTABLISHED 状态、外连可疑 IP。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 connections —— XP/2003 TCP 连接</div>
+        <pre>vol.exe -f memory.raw --profile=WinXPSP3x86 connections</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 connscan —— XP/2003 池扫描找隐藏连接</div>
+        <pre>vol.exe -f memory.raw --profile=WinXPSP3x86 connscan</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 sockets —— XP/2003 所有套接字</div>
+        <pre>vol.exe -f memory.raw --profile=WinXPSP3x86 sockets</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 sockscan —— XP/2003 池扫描套接字</div>
+        <pre>vol.exe -f memory.raw --profile=WinXPSP3x86 sockscan</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 提取所有 TCPv4 连接（不含 UDP）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 netscan | findstr TCPv4</pre>
+        <div class="note">💡 实测很多镜像抓取时无 ESTABLISHED（已断开），更通用的做法是先看所有 TCPv4，再按状态过滤：<code>findstr TCPv4 | findstr CLOSED</code> / <code>findstr LISTENING</code> / <code>findstr ESTABLISHED</code>。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 找监听端口的可疑进程（排除系统服务）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 netscan | findstr LISTENING | findstr /V /C:"svchost" /C:"lsass" /C:"System" /C:"services"</pre>
+        <div class="note">💡 注意 LISTENING 是完整单词，findstr 支持子串匹配，写 LISTEN 也能匹配到。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 找非标准端口的连接（排除常见端口）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 netscan | findstr TCPv4 | findstr /V /C:":80 " /C:":443 " /C:":22 " /C:":3389 " /C:":53 " /C:":445 " /C:":139 "</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 看某进程的全部网络连接</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 netscan | findstr /C:"chrome.exe"</pre>
+        <div class="note">💡 把进程名换为目标进程，快速看它在跟谁通信。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 凭证提取 ==================== -->
+  <div class="section" id="vol-credential">
+    <h2>🔑 凭证提取 <span class="cmd">Credential</span></h2>
+    <div class="desc">从内存中提取密码哈希、明文凭证、Kerberos 票据。Volatility 2.6 自带 hashdump/lsadump，加 mimikatz 插件可拿明文。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🔑 hashdump —— 提取 NTLM 哈希</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 hashdump</pre>
+        <div class="note">💡 输出格式与 pwdump 一致：<code>用户名:RID:LM:NTLM:::</code>，可直接丢入 hashcat 爆破：<code>hashcat -m 1000 hash.txt rockyou.txt</code>。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔑 lsadump —— 提取 LSA Secrets</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 lsadump</pre>
+        <div class="note">💡 含 NLKM、域缓存凭证等，常用于横向移动分析。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔑 mimikatz —— 提取明文密码 / 票据（需插件）</div>
+        <pre>:: 注意 --plugins 必须放在插件命令之前(全局参数), 且指定插件目录而非插件名:
+vol.exe --plugins=C:\tools\vol-plugins -f memory.raw --profile=Win7SP1x64 mimikatz</pre>
+        <div class="note">💡 需安装 <a href="https://github.com/silentsignal/volatility-mimikatz" target="_blank" rel="noopener" style="color:#79c0ff;">silentsignal/volatility-mimikatz</a> 插件（解压到某目录，--plugins 指向该目录）；Win8+ 需配合 wdigest 明文开关。插件命令名就是 <code>mimikatz</code>，没有 <code>mimikatzcommand</code> 这个命令。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔑 wdigest —— 提取 wdigest 明文（Win7 默认开启）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 wdigest</pre>
+        <div class="note">💡 Win8+ 默认关闭 UseLogonCredential，需先改注册表开启才能抓明文。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔑 提取 hashdump 后用 hashcat 爆破</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 hashdump &gt; hash.txt
+hashcat -m 1000 hash.txt rockyou.txt</pre>
+      </div>
+      <div class="example">
+        <div class="title">🔑 cachedump —— 域缓存凭证（用于离线爆破域账户）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 cachedump</pre>
+        <div class="note">💡 域用户的缓存哈希（mscash），hashcat 模式 1100。</div>
+      </div>
+      <div class="example">
+        <div class="title">🔑 passthehash —— 验证拿到的 NTLM 是否可登录</div>
+        <pre># 在拿到 NTLM 后用 crackmapexec 验证
+crackmapexec smb 192.168.1.0/24 -u administrator -H &lt;NTLM_HASH&gt;</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 注册表 ==================== -->
+  <div class="section" id="vol-registry">
+    <h2>📚 注册表 <span class="cmd">Registry</span></h2>
+    <div class="desc">内存中保留了完整的注册表 hive，可读取磁盘上已被删除的键值，常用于排查自启动、用户活动、SAM。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">📚 hivelist —— 列出所有注册表 hive 与虚拟地址</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 hivelist</pre>
+        <div class="note">💡 输出含 SYSTEM/SOFTWARE/SAM/SECURITY/NTUSER.DAT 等的虚拟地址，供 hivedump/printkey 使用。</div>
+      </div>
+      <div class="example">
+        <div class="title">📚 hivedump —— 导出整个 hive 的所有键</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 hivedump -o 0xfffff8a0000a9c010</pre>
+        <div class="note">💡 0xfffff8a0000a9c010 是 hivelist 输出中的虚拟地址。</div>
+      </div>
+      <div class="example">
+        <div class="title">📚 printkey —— 打印指定键值</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0000a9c010 -K <span class="str">"ControlSet001\Services"</span></pre>
+      </div>
+
+      <div class="sub-h3">🖥️ 系统基础信息查询（取证必备）</div>
+      <div class="desc">通过 SYSTEM / SOFTWARE hive 可拿到主机名、系统版本、安装时间、时区等基础信息，用于确认镜像身份。</div>
+
+      <div class="example">
+        <div class="title">🖥️ 查主机名（ComputerName）</div>
+        <pre>:: 先 hivelist 拿到 SYSTEM hive 的虚拟地址，假设 0xfffff8a0000a9c010
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0000a9c010 -K <span class="str">"ControlSet001\Control\ComputerName\ComputerName"</span></pre>
+        <div class="note">💡 输出的 ComputerName 值即主机名，CTF 取证题常作为 flag 一部分。</div>
+      </div>
+      <div class="example">
+        <div class="title">🖥️ 查系统版本与安装时间</div>
+        <pre>:: 1. 先 hivelist 拿到 SOFTWARE hive 的虚拟地址（如 0xfffff8a0005d5010）
+vol.exe -f memory.raw --profile=Win7SP1x64 hivelist | findstr /I SOFTWARE
+
+:: 2. 用 -o 指定 SOFTWARE hive
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0005d5010 -K <span class="str">"Microsoft\Windows NT\CurrentVersion"</span></pre>
+        <div class="note">💡 含 ProductName、CurrentBuild、InstallDate（Unix 时间戳）、RegisteredOrganization、RegisteredOwner。</div>
+        <div class="warn">⚠️ <strong>SOFTWARE hive 必须用 -o 指定地址</strong>。不带 -o 时 Volatility 会扫所有 hive，因为路径以 <code>SOFTWARE\</code> 开头会错误匹配到 NTUSER.DAT 里的用户级 Software 键，拿不到系统级信息（实测只返回空或用户级数据）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🖥️ 查时区</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 printkey -K <span class="str">"ControlSet001\Control\TimeZoneInformation"</span></pre>
+        <div class="note">💡 取证必备：判断日志时间是否被时区干扰，看 StandardName / TimeZoneKeyName。</div>
+      </div>
+      <div class="example">
+        <div class="title">🖥️ 查系统开机历史（BootId 累计开机次数）</div>
+        <pre>:: SYSTEM hive 路径要去掉 "SYSTEM\" 前缀（hive 根已是 SYSTEM）
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -K <span class="str">"Setup"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🖥️ 查最近关机时间</div>
+        <pre>:: SOFTWARE hive 必须 -o 指定地址
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0005d5010 -K <span class="str">"Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update"</span></pre>
+      </div>
+
+      <div class="sub-h3">👥 系统用户信息查询</div>
+      <div class="desc">通过 SAM hive 可查到所有本地账户、RID、最后登录时间；通过 SECURITY hive 可查域信息。这是取证题最常考的内容之一。</div>
+
+      <div class="example">
+        <div class="title">👥 查所有本地用户账户（用户名列表）</div>
+        <pre>:: SAM hive 虚拟地址假设 0xfffff8a0000a1c010
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0000a1c010 -K <span class="str">"SAM\Domains\Account\Users\Names"</span></pre>
+        <div class="note">💡 输出即所有本地用户名（含默认 Administrator、Guest、隐藏账户）。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 查指定用户的 RID 与详细信息</div>
+        <pre>:: 查用户 administrator 的 RID（如 0x1f4 = 500）
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0000a1c010 -K <span class="str">"SAM\Domains\Account\Users\Names\Administrator"</span></pre>
+        <div class="note">💡 默认 Administrator RID=500、Guest RID=501。RID ≥ 1000 的是用户自建账户。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 查用户最后登录时间</div>
+        <pre>:: 用上面拿到的 RID（如 1F4）查 Users\000001F4 键
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0000a1c010 -K <span class="str">"SAM\Domains\Account\Users\000001F4"</span></pre>
+        <div class="note">💡 含 LastLogon（Unix 时间戳）、PasswordLastSet、LoginCount、UserComment。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 查账户策略（密码强度/锁定策略）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0000a1c010 -K <span class="str">"SAM\Domains\Account"</span></pre>
+        <div class="note">💡 看 PwdHistoryLength、MinPasswordLength、LockoutThreshold 等策略配置。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 dump 用户哈希（最直接）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 hashdump</pre>
+        <div class="note">💡 一次拿到所有用户的 NTLM 哈希，无需逐个查 SAM。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 查域账户缓存（域环境）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 cachedump</pre>
+        <div class="note">💡 域用户的缓存凭证（mscash），用于离线爆破域账户。</div>
+      </div>
+      <div class="example">
+        <div class="title">👥 查当前登录的用户（winlogon）</div>
+        <pre>:: SOFTWARE hive 必须 -o 指定地址
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0005d5010 -K <span class="str">"Microsoft\Windows NT\CurrentVersion\Winlogon"</span></pre>
+        <div class="note">💡 DefaultUserName、AltDefaultUserName 字段暴露当前登录账户。</div>
+      </div>
+
+      <div class="sub-h3">🌐 网络与环境配置查询</div>
+      <div class="example">
+        <div class="title">🌐 查网卡配置（IP / 网关 / DNS）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 printkey -K <span class="str">"ControlSet001\Services\Tcpip\Parameters\Interfaces"</span></pre>
+        <div class="note">💡 每个 GUID 子键对应一块网卡，含 IPAddress、DhcpServer、DefaultGateway、NameServer。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查计算机描述（workgroup/域）</div>
+        <pre>:: SYSTEM hive 路径去掉 "SYSTEM\" 前缀
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -K <span class="str">"ControlSet001\Services\LanmanServer\Parameters"</span></pre>
+        <div class="note">💡 srvcomment 字段常写域/workgroup 信息。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 查域控信息（域环境）</div>
+        <pre>:: SOFTWARE hive 必须 -o 指定地址
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -o 0xfffff8a0005d5010 -K <span class="str">"Microsoft\Windows\CurrentVersion\Group Policy\History"</span></pre>
+      </div>
+
+      <div class="sub-h3">📋 一键综合：用 hivelist 拿所有 hive 虚拟地址的快捷脚本</div>
+<pre>:: 1. 拿到所有 hive 虚拟地址
+vol.exe -f memory.raw --profile=Win7SP1x64 hivelist &gt; hives.txt
+
+:: 2. 用 findstr 分别抓 SYSTEM / SAM / SOFTWARE 的虚拟地址
+findstr /I <span class="str">"SOFTWARE"</span> hives.txt
+findstr /I <span class="str">"SAM"</span> hives.txt
+:: 注意：不要用 findstr "SYSTEM"，因为 "SOFTWARE" 里含 "SYSTEM" 子串会误匹配
+:: SYSTEM hive 的路径是 \REGISTRY\MACHINE\SYSTEM，用更精确的匹配：
+findstr /I /C:<span class="str">"MACHINE\SYSTEM"</span> hives.txt
+
+:: 3. 用 -o 指定 hive 地址查询
+::    SYSTEM hive  → -o &lt;SYSTEM地址&gt; -K "ControlSet001\..."
+::    SAM hive     → -o &lt;SAM地址&gt; -K "SAM\Domains\..."  （路径可带 SAM\）
+::    SOFTWARE hive→ -o &lt;SOFTWARE地址&gt; -K "Microsoft\..."  （路径去掉 SOFTWARE\）</pre>
+      <div class="note">💡 <strong>SAM/SYSTEM 不带 -o 也能查</strong>（SAM 路径以 <code>SAM\</code> 开头、SYSTEM 路径以 <code>ControlSet</code> 开头，Volatility 能正确匹配到对应 hive）；<strong>SOFTWARE 必须带 -o</strong>，否则会错误匹配到用户级 NTUSER.DAT 的 Software 键。</div>
+      <div class="warn">⚠️ hivelist 输出里 <code>\REGISTRY\MACHINE\SYSTEM</code> 是真正的 SYSTEM hive（用于查主机名/时区/服务），<code>\REGISTRY\MACHINE\HARDWARE</code> 是 HARDWARE hive（硬件描述），两者别混淆。</div>
+      <div class="example">
+        <div class="title">📚 userassist —— 用户最近运行的程序</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 userassist</pre>
+        <div class="note">💡 含运行次数/最后执行时间，排查攻击者用过 mimikatz.exe / nc.exe 等。</div>
+      </div>
+      <div class="example">
+        <div class="title">📚 shellbags —— 用户访问过的文件夹（含已删除的）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 shellbags</pre>
+        <div class="note">💡 即使文件夹已删除，shellbags 也保留路径记录，能还原用户活动。</div>
+      </div>
+      <div class="example">
+        <div class="title">📚 autoruns —— 综合自启动排查（插件）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 autoruns</pre>
+        <div class="note">💡 一次性检查 Run/RunOnce/Services/Drivers/Scheduled Tasks/Winlogon 等所有自启位置。</div>
+      </div>
+      <div class="example">
+        <div class="title">📚 services —— 服务列表（含驱动）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 services</pre>
+      </div>
+      <div class="example">
+        <div class="title">📚 svcscan —— 服务扫描</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 svcscan</pre>
+      </div>
+      <div class="example">
+        <div class="title">📚 scheduletasks —— 计划任务（社区插件 / Volatility 3）</div>
+        <pre>:: 2.6 核心无此插件, 计划任务可用注册表+文件方式排查:
+vol.exe -f memory.raw --profile=Win7SP1x64 filescan | findstr /I /C:"Tasks"
+vol.exe -f memory.raw --profile=Win7SP1x64 printkey -K "Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tasks"
+:: Volatility 3 用户: vol.py -f memory.raw windows.scheduletasks</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 文件与磁盘 ==================== -->
+  <div class="section" id="vol-file">
+    <h2>📂 文件与磁盘 <span class="cmd">File</span></h2>
+    <div class="desc">从内存中扫描/提取文件内容，可恢复被磁盘上删除但仍在内存中的文件。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">📂 filescan —— 扫描文件对象（FCB/FILE_OBJECT）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 filescan</pre>
+        <div class="note">💡 扫描量大，常配合 findstr 过滤。</div>
+      </div>
+      <div class="example">
+        <div class="title">📂 filescan 查找 flag 文件</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 filescan | findstr /I flag</pre>
+        <div class="note">💡 <code>/I</code> 表示忽略大小写；多关键字：<code>findstr /I /C:"flag" /C:"secret" /C:"key"</code>。</div>
+      </div>
+      <div class="example">
+        <div class="title">📂 filescan 查找 PDF / Office 文档</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 filescan | findstr /I /R <span class="str">"\\.pdf \\.doc \\.docx \\.xls \\\.xlsx \\.pptx"</span></pre>
+        <div class="note">💡 <code>/R</code> 启用正则；空格分隔多个关键字。</div>
+      </div>
+      <div class="example">
+        <div class="title">📂 dumpfiles —— 提取文件内容</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 dumpfiles -Q 0x0000000003d2c5f0 -D dumps\</pre>
+        <div class="note">💡 -Q 是 filescan 输出的偏移地址（FILE_OBJECT 指针），-D 输出目录。<strong style="color:#f85149">目录必须已存在</strong>，否则报 "is not a directory"。</div>
+      </div>
+      <div class="example">
+        <div class="title">📂 dumpfiles —— 按 PID 提取该进程打开的所有文件</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 dumpfiles -p 1234 -D dumps\</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 dumpfiles —— 提取所有 .docx 文件</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 dumpfiles --regex=<span class="str">"\\.docx$"</span> -D dumps\</pre>
+      </div>
+      <div class="example">
+        <div class="title">📂 mftparser —— 解析 MFT（含删除文件元数据）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 mftparser</pre>
+        <div class="note">💡 MFT 记录了文件的创建/修改/访问时间与路径，即使文件被删了，MFT 仍可能保留记录。</div>
+      </div>
+      <div class="example">
+        <div class="title">📂 dumpfiles 提取后用 foremost/binwalk 二次提取</div>
+        <pre>foremost -t all -i dumps/ -o output/</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 恶意代码排查 ==================== -->
+  <div class="section" id="vol-malware">
+    <h2>🦠 恶意代码排查 <span class="cmd">Malware</span></h2>
+    <div class="desc">系统调用表 hook、驱动注入、内核模块后门、shellcode 注入检测。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🦠 malfind —— 找注入代码（RWX 段 + MZ 头）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 malfind -p 1234</pre>
+        <div class="note">💡 优先排查 powershell.exe、svchost.exe、explorer.exe 这类被高频注入的进程。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 malfind 提取注入代码做反汇编</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 malfind -p 1234 -D dumps\
+:: 用 objdump 反汇编（需 mingw / cygwin 环境）
+objdump -D -b binary -m i386:x86-64 dumps\process.1234.0x12340000.dmp</pre>
+        <div class="note">💡 也可用 IDA 加载 binary 文件指定 x86-64 模式分析。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 ssdt —— 检查 SSDT hook（32 位经典 rootkit）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x86 ssdt</pre>
+        <div class="note">💡 Win10+ PatchGuard 后 SSDT hook 不再常见，但 32 位老题仍在用。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 apihooks —— 检测 userland API hook（inline/IAT）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 apihooks</pre>
+        <div class="note">💡 检测 ntdll/kernel32 等核心 DLL 的 hook，常发现杀软/恶意注入。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 driverirp / drivermodule —— 检查驱动 IRP hook</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 driverirp
+vol.exe -f memory.raw --profile=Win7SP1x64 drivermodule</pre>
+      </div>
+      <div class="example">
+        <div class="title">🦠 modscan / modules —— 内核模块（找未签名的）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 modules
+vol.exe -f memory.raw --profile=Win7SP1x64 modscan</pre>
+        <div class="note">💡 modscan 是池扫描，能发现被 unlink 隐藏的驱动；modules 是基于链表。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 moddump —— 提取驱动文件</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 moddump -D dumps\
+vol.exe -f memory.raw --profile=Win7SP1x64 moddump --base=0xf8a0a000 -D dumps\</pre>
+      </div>
+      <div class="example">
+        <div class="title">🦠 callbacks —— 内核回调（通知例程）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 callbacks</pre>
+        <div class="note">💡 监控杀软和 rootkit 都常用 ObRegisterCallbacks、PsSetCreateProcessNotifyRoutine 等。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 idt —— 中断描述符表</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 idt</pre>
+        <div class="note">💡 重点看 ISR 地址不在 ntoskrnl.exe 内的项（被 hook 的中断）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 gdt —— 全局描述符表</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 gdt</pre>
+      </div>
+      <div class="example">
+        <div class="title">🦠 yarascan —— YARA 规则扫描内存</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 yarascan -y rules.yar
+vol.exe -f memory.raw --profile=Win7SP1x64 yarascan -Y <span class="str">"flag\\{[^}]+\\}"</span></pre>
+        <div class="note">💡 CTF 直接用字符串找 flag 极常用：<code>-Y "flag\\{"</code>。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 strings —— 字符串扫描（找 flag / URL）</div>
+        <div class="desc">⚠️ Volatility 2.6 的 strings 插件本身不提取字符串，而是给已提取的字符串加上进程上下文。正确流程：先用外部 strings.exe 提取所有字符串，再用 <code>--strings-file</code> 参数喂给 Volatility。</div>
+        <pre>:: 1. 用 Sysinternals / mingw 的 strings.exe 提取字符串
+strings.exe -n 4 memory.raw &gt; all_strings.txt
+
+:: 2. 用 Volatility 给字符串加进程上下文
+vol.exe -f memory.raw --profile=Win7SP1x64 strings --strings-file=all_strings.txt --output-file=vol_strings.txt
+
+:: 3. findstr 过滤敏感信息
+findstr /I /R <span class="str">"flag.http.password.key"</span> vol_strings.txt</pre>
+        <div class="note">💡 若只找 flag 不需要进程归属，可跳过 Volatility 直接：<code>strings.exe -n 4 memory.raw | findstr /I flag</code>。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 vaddump —— 按内存段提取</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 vaddump -p 1234 -D dumps\</pre>
+        <div class="note">💡 与 memdump 区别：按 VAD 树分段保存，便于精确定位。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 vadinfo / vadtree / vadwalk —— VAD 树信息</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 vadinfo -p 1234
+vol.exe -f memory.raw --profile=Win7SP1x64 vadtree -p 1234</pre>
+        <div class="note">💡 看 RWX 段、文件映射、私有/共享内存。</div>
+      </div>
+      <div class="example">
+        <div class="title">🦠 devicetree —— 设备树（找恶意驱动注册的设备）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 devicetree</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 用户活动痕迹 ==================== -->
+  <div class="section" id="vol-user">
+    <h2>👤 用户活动痕迹 <span class="cmd">User Activity</span></h2>
+    <div class="desc">命令历史、剪贴板、最近文档、用户登录信息等用户行为痕迹。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">👤 cmdscan —— 命令历史（进程视角）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 cmdscan</pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 consoles —— 完整命令 + 回显</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 consoles</pre>
+        <div class="note">💡 不仅是命令本身，还含输出回显，能看到 <code>type flag.txt</code> 的输出。</div>
+      </div>
+      <div class="example">
+        <div class="title">👤 clipboard —— 剪贴板内容</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 clipboard</pre>
+        <div class="note">💡 攻击者复制粘贴密码、flag 时会留在剪贴板。</div>
+      </div>
+      <div class="example">
+        <div class="title">👤 userassist —— 用户最近运行的程序</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 userassist</pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 shellbags —— 文件夹访问历史</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 shellbags</pre>
+        <div class="note">💡 能看到攻击者翻过的目录，含已删除的目录。</div>
+      </div>
+      <div class="example">
+        <div class="title">👤 getsids —— 用户与进程 SID 关联</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 getsids</pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 printkey —— 查 SAM 中的用户列表</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 printkey -K <span class="str">"SAM\Domains\Account\Users\Names"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">👤 lastpass / keepass —— 提取密码管理器内存</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 memdump -p &lt;lastpass_pid&gt; -D dumps\
+strings.exe -n 4 dumps\lastpass.dmp | findstr /I password</pre>
+        <div class="note">💡 用 Sysinternals / mingw 的 <code>strings.exe</code>；加 <code>-nobanner</code> 去 Sysinternals 头（mingw 版无此参数）。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 浏览器历史 ==================== -->
+  <div class="section" id="vol-browser">
+    <h2>🌐 浏览器历史 <span class="cmd">Browser</span></h2>
+    <div class="desc">从内存中提取浏览器访问历史、表单数据、Cookie，用于还原攻击者行为。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🌐 iehistory —— IE 浏览历史</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 iehistory</pre>
+        <div class="note">💡 输出含 URL、访问时间、缓存文件路径。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 iehistory —— 找访问过 flag URL 的记录</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 iehistory | findstr /I <span class="str">"flag ctf"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 iecache —— IE 缓存</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 iecache --dump-dir caches/</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 chromehistory —— Chrome 历史（插件）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 chromehistory</pre>
+        <div class="note">💡 需额外插件（如 chromehistory 第三方实现）；较通用的做法是 filescan 找 History 文件后 dumpfiles 提取 SQLite 再查（见下）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🌐 firefoxhistory —— Firefox 历史（插件）</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 firefoxhistory</pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 dumpfiles 提取 Chrome 历史 SQLite 数据库</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 filescan | findstr /I <span class="str">"History"</span>
+vol.exe -f memory.raw --profile=Win7SP1x64 dumpfiles -Q 0x12345678 -D dumps\
+sqlite3 dumps\History <span class="str">"SELECT url, title, visit_count, last_visit_time FROM urls ORDER BY last_visit_time DESC LIMIT 50;"</span></pre>
+      </div>
+      <div class="example">
+        <div class="title">🌐 strings 搜索 URL（通杀方案）</div>
+        <pre>:: 先用外部 strings.exe 提取，再过滤 URL
+strings.exe -n 4 memory.raw &gt; all_strings.txt
+findstr /I /R <span class="str">"^http ^https"</span> all_strings.txt</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 时间线分析 ==================== -->
+  <div class="section" id="vol-timeline">
+    <h2>⏱️ 时间线分析 <span class="cmd">Timeline</span></h2>
+    <div class="desc">把所有时间戳信息整合成统一时间线，用于还原攻击过程。</div>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">⏱️ timeliner —— 整合多种时间源</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 timeliner</pre>
+        <div class="note">💡 整合进程创建/退出、文件创建/修改、网络连接、注册表写入等所有时间戳。</div>
+      </div>
+      <div class="example">
+        <div class="title">⏱️ timeliner 输出文本/JSON 供分析</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 timeliner --output=text --output-file=timeline.txt
+:: 或输出 Excel 兼容的 xlsx 格式
+vol.exe -f memory.raw --profile=Win7SP1x64 timeliner --output=xlsx --output-file=timeline.xlsx</pre>
+        <div class="note">💡 timeliner 不支持 csv 格式，支持：body / dot / greptext / html / json / sqlite / text / xlsx。xlsx 可直接用 Excel 打开按时间列排序。</div>
+      </div>
+      <div class="example">
+        <div class="title">⏱️ mftparser 提取 MFT 时间线</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 mftparser --output=body --output-file=mft.body</pre>
+        <div class="note">💡 mftparser 也不支持 csv，可用 body（mactime 标准格式）/ json / sqlite / xlsx。body 格式可用 <code>mactime -b mft.body</code> 进一步处理。</div>
+      </div>
+      <div class="example">
+        <div class="title">⏱️ shellbags + userassist + timeliner 综合时间线</div>
+        <pre>vol.exe -f memory.raw --profile=Win7SP1x64 shellbags --output=body --output-file=shellbags.body
+vol.exe -f memory.raw --profile=Win7SP1x64 userassist --output=body --output-file=ua.body
+vol.exe -f memory.raw --profile=Win7SP1x64 timeliner --output=body --output-file=tl.body
+type shellbags.body ua.body tl.body &gt; full_timeline.body</pre>
+        <div class="note">💡 Volatility 大多数取证插件（shellbags / userassist / timeliner / mftparser 等）<strong>不支持 csv</strong>，支持 body / json / sqlite / xlsx 等。body 格式可合并后用 <code>mactime -b full_timeline.body</code> 排序输出；想用 Excel 看，把 <code>--output=body</code> 换成 <code>--output=xlsx</code>。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Linux 内存取证 ==================== -->
+  <div class="section" id="vol-linux">
+    <h2>🐧 Linux 内存取证 <span class="cmd">Linux Profile</span></h2>
+    <div class="desc">Volatility 对 Linux 需要先自建 profile，再用对应插件分析。本节给出常用流程。</div>
+
+    <div class="sub-h3">🔧 制作 Linux Profile</div>
+<pre># 1. 安装 dwarfdump
+apt install dwarfdump
+# 2. 进入 volatility/volatility/linux 目录
+cd volatility/tools/linux
+make
+# 3. 生成 profile
+zip -r &lt;distro&gt;-&lt;kernel&gt;.zip &lt;distro&gt;-&lt;kernel&gt;.dwarf module.dwarf
+# 4. 安装到 volatility
+mkdir -p &lt;volatility&gt;/volatility/plugins/overlays/linux
+cp &lt;distro&gt;-&lt;kernel&gt;.zip &lt;volatility&gt;/volatility/plugins/overlays/linux/</pre>
+
+    <div class="sub-h3">🔍 常用 Linux 插件</div>
+    <table class="doc-table">
+      <thead><tr><th>插件</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td>linux_pslist</td><td>进程列表</td></tr>
+        <tr><td>linux_pstree</td><td>进程树</td></tr>
+        <tr><td>linux_bash</td><td>Bash 命令历史</td></tr>
+        <tr><td>linux_bash_hash</td><td>Bash hash 表</td></tr>
+        <tr><td>linux_netstat</td><td>网络连接</td></tr>
+        <tr><td>linux_ifconfig</td><td>网卡配置</td></tr>
+        <tr><td>linux_route</td><td>路由表</td></tr>
+        <tr><td>linux_arp</td><td>ARP 表</td></tr>
+        <tr><td>linux_lsmod</td><td>内核模块</td></tr>
+        <tr><td>linux_moddump</td><td>提取内核模块</td></tr>
+        <tr><td>linux_proc_maps</td><td>进程内存映射</td></tr>
+        <tr><td>linux_proc_env</td><td>进程环境变量</td></tr>
+        <tr><td>linux_proc_files</td><td>进程打开的文件</td></tr>
+        <tr><td>linux_tty_check</td><td>TTY 设备检查</td></tr>
+        <tr><td>linux_check_syscall</td><td>检查 syscall hook</td></tr>
+        <tr><td>linux_check_modules</td><td>检查隐藏内核模块</td></tr>
+        <tr><td>linux_check_creds</td><td>检查 credential 结构提权</td></tr>
+        <tr><td>linux_check_afinfo</td><td>检查网络结构 hook</td></tr>
+      </tbody>
+    </table>
+
+    <div class="examples">
+      <div class="example">
+        <div class="title">🐧 提取 bash 命令历史（重点）</div>
+        <pre>vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_bash
+vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_bash_hash</pre>
+        <div class="note">💡 等同于 ~/.bash_history，但能拿到 root 的（攻击者 root 操作）。</div>
+      </div>
+      <div class="example">
+        <div class="title">🐧 排查网络连接与可疑进程</div>
+        <pre>vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_pslist
+vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_netstat</pre>
+      </div>
+      <div class="example">
+        <div class="title">🐧 提取可疑进程内存</div>
+        <pre>vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_memdump -p 1234 -D dumps\</pre>
+      </div>
+      <div class="example">
+        <div class="title">🐧 检查内核模块后门</div>
+        <pre>vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_lsmod
+vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_check_modules</pre>
+        <div class="note">💡 linux_check_modules 对比 sysfs 与内核内存中的模块列表，能发现隐藏 rootkit。</div>
+      </div>
+      <div class="example">
+        <div class="title">🐧 检查 syscall hook（rootkit 经典手段）</div>
+        <pre>vol.exe -f memory.dump --profile=LinuxUbuntu1804x64 linux_check_syscall</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 实战速查 ==================== -->
+  <div class="section" id="vol-quickref">
+    <h2>🎯 Volatility 实战速查 <span class="cmd">Quick Reference</span></h2>
+
+    <div class="sub-h3">📋 CTF 取证题通用流程</div>
+    <ol>
+      <li><strong>识别 profile</strong>：<code>kdbgscan</code> + <code>imageinfo</code>，确定 Win7SP1x64 等</li>
+      <li><strong>看进程</strong>：<code>pslist</code> + <code>pstree</code> + <code>psscan</code> 找异常进程</li>
+      <li><strong>看命令行</strong>：<code>cmdline</code> + <code>cmdscan</code> + <code>consoles</code></li>
+      <li><strong>看网络</strong>：<code>netscan</code> 找外连 / 监听端口</li>
+      <li><strong>找注入</strong>：<code>malfind</code> + <code>ldrmodules</code> + <code>apihooks</code></li>
+      <li><strong>提凭证</strong>：<code>hashdump</code> + <code>lsadump</code> + <code>mimikatz</code></li>
+      <li><strong>找文件</strong>：<code>filescan | findstr /I flag</code> → <code>dumpfiles</code></li>
+      <li><strong>看历史</strong>：<code>iehistory</code> + <code>userassist</code> + <code>shellbags</code></li>
+      <li><strong>串时间线</strong>：<code>timeliner</code></li>
+      <li><strong>找 flag</strong>：<code>yarascan -Y "flag\\{"</code> 或 <code>strings.exe -n 4 memory.raw | findstr /I flag</code>（外部 strings.exe）</li>
+    </ol>
+
+    <div class="sub-h3">🛠️ 必记插件速查</div>
+    <table class="doc-table">
+      <thead><tr><th>类别</th><th>核心插件</th></tr></thead>
+      <tbody>
+        <tr><td>基础</td><td>imagecopy / kdbgscan / imageinfo</td></tr>
+        <tr><td>进程</td><td>pslist / psscan / pstree / psxview / cmdline / handles</td></tr>
+        <tr><td>命令历史</td><td>cmdscan / consoles</td></tr>
+        <tr><td>DLL</td><td>dlllist / ldrmodules / dlldump</td></tr>
+        <tr><td>内存提取</td><td>memdump / procdump / vaddump / dlldump / moddump</td></tr>
+        <tr><td>网络</td><td>netscan / connections / connscan / sockets / sockscan</td></tr>
+        <tr><td>凭证</td><td>hashdump / lsadump / cachedump / mimikatz / wdigest</td></tr>
+        <tr><td>注册表</td><td>hivelist / hivedump / printkey / userassist / shellbags</td></tr>
+        <tr><td>自启动</td><td>autoruns / services / svcscan / scheduletasks</td></tr>
+        <tr><td>文件</td><td>filescan / dumpfiles / mftparser</td></tr>
+        <tr><td>恶意代码</td><td>malfind / apihooks / ssdt / modules / modscan / callbacks / idt</td></tr>
+        <tr><td>浏览器</td><td>iehistory / iecache / chromehistory / firefoxhistory</td></tr>
+        <tr><td>用户活动</td><td>userassist / shellbags / clipboard / cmdscan</td></tr>
+        <tr><td>时间线</td><td>timeliner</td></tr>
+        <tr><td>扫描</td><td>yarascan / strings</td></tr>
+      </tbody>
+    </table>
+
+    <div class="sub-h3">📥 内存镜像采集方式</div>
+    <table class="doc-table">
+      <thead><tr><th>工具</th><th>平台</th><th>典型用法</th></tr></thead>
+      <tbody>
+        <tr><td>WinPmem</td><td>Windows</td><td><code>winpmem_mini_x64.exe memory.raw</code></td></tr>
+        <tr><td>DumpIt</td><td>Windows</td><td>双击运行即可生成 raw 镜像</td></tr>
+        <tr><td>FTK Imager</td><td>Windows</td><td>GUI：File → Capture Memory</td></tr>
+        <tr><td>LiME</td><td>Linux</td><td><code>insmod lime.ko path=mem.raw format=raw</code></td></tr>
+        <tr><td>AVML</td><td>Linux (Azure)</td><td><code>avml mem.raw</code></td></tr>
+        <tr><td>qemu monitor</td><td>虚拟机</td><td><code>pmemsave 0 size mem.raw</code></td></tr>
+        <tr><td>VMware .vmem</td><td>VMware</td><td>挂起虚拟机后直接拿 .vmem</td></tr>
+        <tr><td>VirtualBox .elf</td><td>VBox</td><td><code>VBoxManage debugvm vmname dumpvmcore --filename mem.elf</code></td></tr>
+      </tbody>
+    </table>
+
+    <div class="note">💡 Win10/11 / Server 2016+ 推荐 <a href="https://github.com/volatilityfoundation/volatility3" target="_blank" rel="noopener" style="color:#79c0ff;">Volatility 3</a>（Python 3 重写，自动识别 profile，性能更好但插件较少）。</div>
+    <div class="warn">⚠️ Volatility 2.6 不支持 Win10 1709+，Win11 必须用 Volatility 3。</div>
+  </div>
+
+  <div class="footnote">
+    ⚡ 内存取证黄金法则：<strong>先 dump 内存，再做分析</strong> · 现场用 WinPmem/LiME 第一时间抓取内存镜像，再用 Volatility 2.6（Win7-）或 Volatility 3（Win10+）离线分析；遇 malfind 阳性优先排查进程父子关系与网络连接。
+  </div>
+
+  </div><!-- /category: Volatility 内存取证 -->
+
+</div>
+<script src="../main.js"></script>
+</body>
+</html>
